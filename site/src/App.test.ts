@@ -27,6 +27,11 @@ describe("Ballpoint landing page", () => {
     expect(html).toContain("Sandbox inspector");
     expect(html).toContain("Exokernel stack, top to bottom");
     expect(html).toContain("/examples");
+    expect(html).toContain('aria-controls="primary-nav"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-ballpoint-tabs="true"');
+    expect(html).toContain("Nest Ballpoint");
+    expect(html).toContain("Reset");
   });
 
   it("renders /examples directory with direct wasm package links", async () => {

@@ -69,6 +69,15 @@ describe("Ballpoint Chrome Wasm + Canvas host", () => {
       expect(framePaint).not.toBeNull();
       expect(countDiffs(frameHelloSnapshot, framePaint!.rgba)).toBeGreaterThan(50_000);
 
+      // Mobile viewport dimensions at 32/21 aspect ratio still produce full crisp 640x420 shell buffer
+      const mobileSession = new WebTabSession(ballpointMod, 0);
+      mobileSession.tickFrame(358, 235, 16);
+      const mobileFrame = mobileSession.takePresentedFrame();
+      expect(mobileFrame).not.toBeNull();
+      expect(mobileFrame!.width).toBe(640);
+      expect(mobileFrame!.height).toBe(420);
+      mobileSession.destroy();
+
       session.destroy();
     } finally {
       globalThis.fetch = originalFetch;

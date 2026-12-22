@@ -22,6 +22,7 @@ const Model = Schema.Struct({
   inspectorOpen: Schema.Boolean,
   activeLayer: LayerId,
   copiedCommand: Schema.NullOr(Schema.String),
+  menuOpen: Schema.Boolean,
 });
 
 const Message = UiSchema.TaggedEnum({
@@ -31,6 +32,11 @@ const Message = UiSchema.TaggedEnum({
   SelectLayer: { layer: LayerId },
   CopyCommand: { id: Schema.String, text: Schema.String },
   CopiedAck: { id: Schema.String },
+  ToggleMenu: {},
+  CloseMenu: {},
+  SendCanvasKey: { key: Schema.String },
+  ResetCanvas: {},
+  CanvasActionAck: {},
 });
 
 const PushHistory = Command.make(
@@ -109,6 +115,35 @@ const CopyToClipboard = Command.make(
     ),
 );
 
+const DispatchCanvasKey = Command.make(
+  "DispatchCanvasKey",
+  { args: { key: Schema.String } },
+  ({ key }) =>
+    Effect.sync(() => {
+      if (typeof document === "undefined") return;
+      const canvas = document.querySelector<HTMLCanvasElement>("canvas[data-ballpoint-wasm]");
+      canvas?.dispatchEvent(new CustomEvent("ballpoint:key", { detail: { key } }));
+    }).pipe(Effect.as(Message.CanvasActionAck())),
+);
+
+const DispatchCanvasReset = Command.make(
+  "DispatchCanvasReset",
+  { args: {} },
+  () =>
+    Effect.sync(() => {
+      if (typeof document === "undefined") return;
+      const canvas = document.querySelector<HTMLCanvasElement>("canvas[data-ballpoint-wasm]");
+      canvas?.dispatchEvent(new CustomEvent("ballpoint:reset"));
+    }).pipe(Effect.as(Message.CanvasActionAck())),
+);
+
+interface CanvasControl {
+  readonly id: string;
+  readonly label: string;
+  readonly kind: "key" | "reset";
+  readonly key?: string;
+}
+
 interface DemoTabInfo {
   readonly id: TabId;
   readonly title: string;
@@ -124,6 +159,8 @@ interface DemoTabInfo {
   readonly status: "running" | "blocked";
   readonly headline: string;
   readonly caption: string;
+  readonly touchHint: string;
+  readonly controls: ReadonlyArray<CanvasControl>;
 }
 
 const DEMO_TABS: ReadonlyArray<DemoTabInfo> = [
@@ -143,6 +180,13 @@ const DEMO_TABS: ReadonlyArray<DemoTabInfo> = [
     headline: "Ballpoint running inside Chrome, with recursive Wasm containers",
     caption:
       "Click Nest Ballpoint to spawn Ballpoint inside Ballpoint, or launch Hello Pixels and Paint Pad inside a nested container.",
+    touchHint: "Tap cards or controls to nest containers",
+    controls: [
+      { id: "nest", label: "Nest Ballpoint", kind: "key", key: "1" },
+      { id: "hello", label: "Hello Pixels", kind: "key", key: "2" },
+      { id: "paint", label: "Paint Pad", kind: "key", key: "3" },
+      { id: "reset", label: "Reset", kind: "reset" },
+    ],
   },
   {
     id: "hello",
@@ -160,6 +204,8 @@ const DEMO_TABS: ReadonlyArray<DemoTabInfo> = [
     headline: "Animated wave shader rendered in zero-authority Wasm",
     caption:
       "Pointer moves guide the glow, clicks spawn ripples, and keys 1-3 cycle palettes. Zero filesystem or network imports exist in the binary.",
+    touchHint: "Drag to guide glow, tap for ripples",
+    controls: [{ id: "palette", label: "Next palette", kind: "key", key: " " }],
   },
   {
     id: "paint",
@@ -177,6 +223,12 @@ const DEMO_TABS: ReadonlyArray<DemoTabInfo> = [
     headline: "Stateful drawing canvas with opaque buffer handles",
     caption:
       "Only uploads pixels when dirty. Swatches, strokes, and canvas clearing all run inside isolated Wasm linear memory.",
+    touchHint: "Drag to draw, tap top swatches for color",
+    controls: [
+      { id: "smaller", label: "Brush -", kind: "key", key: "-" },
+      { id: "larger", label: "Brush +", kind: "key", key: "+" },
+      { id: "clear", label: "Clear", kind: "key", key: "c" },
+    ],
   },
   {
     id: "blocked",
@@ -194,6 +246,8 @@ const DEMO_TABS: ReadonlyArray<DemoTabInfo> = [
     headline: "Blocked by zero-authority sandbox",
     caption:
       "Requested ambient import wasi_snapshot_preview1::fd_write. Ballpoint inspects imports before instantiation and denies undelegated authority.",
+    touchHint: "",
+    controls: [],
   },
 ];
 
@@ -277,14 +331,15 @@ export const App = Html.component({
     inspectorOpen: true,
     activeLayer: "host" as const,
     copiedCommand: null,
+    menuOpen: false,
   }),
   update: {
     Navigate: ($, { page }) => {
       const nextPath = page === "examples" ? "/examples" : "/";
       if ($.model.page === page) {
-        return $.model;
+        return $.evolve({ menuOpen: false });
       }
-      return $.evolve({ page }).run(PushHistory.make({ path: nextPath }));
+      return $.evolve({ page, menuOpen: false }).run(PushHistory.make({ path: nextPath }));
     },
     SelectTab: ($, { tab }) => $.evolve({ activeTab: tab }),
     ToggleInspector: ($) => $.evolve({ inspectorOpen: (open) => !open }),
@@ -292,6 +347,11 @@ export const App = Html.component({
     CopyCommand: ($, { id, text }) =>
       $.evolve({ copiedCommand: id }).run(CopyToClipboard.make({ id, text })),
     CopiedAck: ($, { id }) => $.evolve({ copiedCommand: id }),
+    ToggleMenu: ($) => $.evolve({ menuOpen: (open) => !open }),
+    CloseMenu: ($) => $.evolve({ menuOpen: false }),
+    SendCanvasKey: ($, { key }) => $.evolve({}).run(DispatchCanvasKey.make({ key })),
+    ResetCanvas: ($) => $.evolve({}).run(DispatchCanvasReset.make({})),
+    CanvasActionAck: ($) => $.model,
   },
   view: (h, model) => {
     const activeTab = DEMO_TABS.find((t) => t.id === model.activeTab) ?? DEMO_TABS[0]!;
@@ -355,37 +415,67 @@ export const App = Html.component({
       // Top navigation
       h.header.class(cx(stylex.attrs(styles.nav))).children(
         h.div.class(cx(stylex.attrs(styles.container, styles.navInner))).children(
-          h.a
-            .attr("href", "/")
-            .class(cx(stylex.attrs(styles.brand)))
-            .on("click", () => Message.Navigate({ page: "home" }), { preventDefault: true })
-            .children(
-              h.img
-                .attr("src", "/icon.png")
-                .attr("alt", "")
-                .attr("width", "30")
-                .attr("height", "30")
-                .class(cx(stylex.attrs(styles.brandMark))),
-              h.span("Ballpoint"),
-            ),
-          h.nav.class(cx(stylex.attrs(styles.navLinks))).children(
+          h.div.class(cx(stylex.attrs(styles.navTopRow))).children(
             h.a
-              .attr("href", "/examples")
-              .class(
-                cx(
-                  stylex.attrs(
-                    styles.navLink,
-                    model.page === "examples" && styles.navLinkActive,
-                  ),
-                ),
-              )
-              .on("click", () => Message.Navigate({ page: "examples" }), { preventDefault: true })
-              .children("Examples"),
-            h.a.attr("href", "/#preview").class(cx(stylex.attrs(styles.navLink))).children("Preview"),
-            h.a.attr("href", "/#principles").class(cx(stylex.attrs(styles.navLink))).children("Principles"),
-            h.a.attr("href", "/#architecture").class(cx(stylex.attrs(styles.navLink))).children("Architecture"),
-            h.a.attr("href", "/#quickstart").class(cx(stylex.attrs(styles.navLink))).children("Quick start"),
+              .attr("href", "/")
+              .class(cx(stylex.attrs(styles.brand)))
+              .on("click", () => Message.Navigate({ page: "home" }), { preventDefault: true })
+              .children(
+                h.img
+                  .attr("src", "/icon.png")
+                  .attr("alt", "")
+                  .attr("width", "30")
+                  .attr("height", "30")
+                  .class(cx(stylex.attrs(styles.brandMark))),
+                h.span("Ballpoint"),
+              ),
+            h.button
+              .attr("type", "button")
+              .attr("aria-expanded", model.menuOpen ? "true" : "false")
+              .attr("aria-controls", "primary-nav")
+              .attr("aria-label", model.menuOpen ? "Close navigation menu" : "Open navigation menu")
+              .class(cx(stylex.attrs(styles.menuBtn)))
+              .on("click", Message.ToggleMenu())
+              .children(model.menuOpen ? "Close" : "Menu"),
           ),
+          h.nav
+            .attr("id", "primary-nav")
+            .attr("aria-label", "Primary")
+            .class(cx(stylex.attrs(styles.navLinks, model.menuOpen && styles.navLinksOpen)))
+            .children(
+              h.a
+                .attr("href", "/examples")
+                .class(
+                  cx(
+                    stylex.attrs(
+                      styles.navLink,
+                      model.page === "examples" && styles.navLinkActive,
+                    ),
+                  ),
+                )
+                .on("click", () => Message.Navigate({ page: "examples" }), { preventDefault: true })
+                .children("Examples"),
+              h.a
+                .attr("href", "/#preview")
+                .class(cx(stylex.attrs(styles.navLink)))
+                .on("click", Message.CloseMenu())
+                .children("Preview"),
+              h.a
+                .attr("href", "/#principles")
+                .class(cx(stylex.attrs(styles.navLink)))
+                .on("click", Message.CloseMenu())
+                .children("Principles"),
+              h.a
+                .attr("href", "/#architecture")
+                .class(cx(stylex.attrs(styles.navLink)))
+                .on("click", Message.CloseMenu())
+                .children("Architecture"),
+              h.a
+                .attr("href", "/#quickstart")
+                .class(cx(stylex.attrs(styles.navLink)))
+                .on("click", Message.CloseMenu())
+                .children("Quick start"),
+            ),
         ),
       ),
 
@@ -417,33 +507,36 @@ export const App = Html.component({
         // Interactive Browser Preview
         h.section.attr("id", "preview").class(cx(stylex.attrs(styles.windowFrame))).children(
           h.div.class(cx(stylex.attrs(styles.tabStrip))).children(
-            h.div.class(cx(stylex.attrs(styles.tabsGroup))).children(
-              ...DEMO_TABS.map((tab) =>
-                h.button
-                  .key(tab.id)
-                  .attr("type", "button")
-                  .class(
-                    cx(
-                      stylex.attrs(
-                        styles.tabBtn,
-                        tab.id === model.activeTab && styles.tabBtnActive,
-                      ),
-                    ),
-                  )
-                  .on("click", Message.SelectTab({ tab: tab.id }))
-                  .children(
-                    h.span.class(
+            h.div
+              .attr("data-ballpoint-tabs", "true")
+              .class(cx(stylex.attrs(styles.tabsGroup)))
+              .children(
+                ...DEMO_TABS.map((tab) =>
+                  h.button
+                    .key(tab.id)
+                    .attr("type", "button")
+                    .class(
                       cx(
                         stylex.attrs(
-                          tab.status === "blocked" ? styles.dotCoral : styles.dotEmerald,
+                          styles.tabBtn,
+                          tab.id === model.activeTab && styles.tabBtnActive,
                         ),
                       ),
+                    )
+                    .on("click", Message.SelectTab({ tab: tab.id }))
+                    .children(
+                      h.span.class(
+                        cx(
+                          stylex.attrs(
+                            tab.status === "blocked" ? styles.dotCoral : styles.dotEmerald,
+                          ),
+                        ),
+                      ),
+                      h.span(tab.title),
                     ),
-                    h.span(tab.title),
-                  ),
+                ),
               ),
-            ),
-            h.div.class(cx(stylex.attrs(styles.pill))).children(
+            h.div.class(cx(stylex.attrs(styles.pill, styles.tabStripPill))).children(
               h.span.class(cx(stylex.attrs(styles.dotEmerald))),
               h.span("Zero-authority Wasm"),
             ),
@@ -453,6 +546,7 @@ export const App = Html.component({
             h.div.class(cx(stylex.attrs(styles.urlInputFake))).children(activeTab.url),
             h.button
               .attr("type", "button")
+              .attr("aria-expanded", model.inspectorOpen ? "true" : "false")
               .class(cx(stylex.attrs(styles.inspectorToggle)))
               .on("click", Message.ToggleInspector())
               .children(
@@ -460,7 +554,7 @@ export const App = Html.component({
                   ? model.inspectorOpen
                     ? "Hide inspector"
                     : "Show inspector"
-                  : `blake3:${activeTab.hash} · cached`,
+                  : `blake3:${activeTab.hash} · ${model.inspectorOpen ? "Hide inspector" : "Inspector"}`,
               ),
           ),
 
@@ -486,19 +580,41 @@ export const App = Html.component({
                   ),
                 )
                 .children(
-                  activeTab.status === "blocked"
-                    ? h.div.class(cx(stylex.attrs(styles.blockedCard))).children(
-                        h.div.class(cx(stylex.attrs(styles.brand))).children(
-                          h.span.class(cx(stylex.attrs(styles.dotCoral))),
-                          h.span(activeTab.headline),
+                  ...(activeTab.status === "blocked"
+                    ? [
+                        h.div.class(cx(stylex.attrs(styles.blockedCard))).children(
+                          h.div.class(cx(stylex.attrs(styles.brand))).children(
+                            h.span.class(cx(stylex.attrs(styles.dotCoral))),
+                            h.span(activeTab.headline),
+                          ),
+                          h.p.class(cx(stylex.attrs(styles.cardText))).children(activeTab.caption),
                         ),
-                        h.p.class(cx(stylex.attrs(styles.cardText))).children(activeTab.caption),
-                      )
-                    : h.canvas
-                        .attr("data-ballpoint-wasm", activeTab.wasmUrl ?? "")
-                        .attr("tabindex", "0")
-                        .attr("aria-label", activeTab.headline)
-                        .class(cx(stylex.attrs(styles.liveCanvas))),
+                      ]
+                    : [
+                        h.canvas
+                          .attr("data-ballpoint-wasm", activeTab.wasmUrl ?? "")
+                          .attr("tabindex", "0")
+                          .attr("aria-label", activeTab.headline)
+                          .class(cx(stylex.attrs(styles.liveCanvas))),
+                        h.div.class(cx(stylex.attrs(styles.canvasBar))).children(
+                          h.span.class(cx(stylex.attrs(styles.canvasHint))).children(activeTab.touchHint),
+                          h.div.class(cx(stylex.attrs(styles.canvasControls))).children(
+                            ...activeTab.controls.map((ctrl) =>
+                              h.button
+                                .key(`${activeTab.id}-${ctrl.id}`)
+                                .attr("type", "button")
+                                .class(cx(stylex.attrs(styles.canvasCtrlBtn)))
+                                .on(
+                                  "click",
+                                  ctrl.kind === "reset"
+                                    ? Message.ResetCanvas()
+                                    : Message.SendCanvasKey({ key: ctrl.key ?? "" }),
+                                )
+                                .children(ctrl.label),
+                            ),
+                          ),
+                        ),
+                      ]),
                 ),
 
               // Sandbox inspector drawer
@@ -506,81 +622,94 @@ export const App = Html.component({
                 ? [
                     h.aside.class(cx(stylex.attrs(styles.inspectorPane))).children(
                       h.strong("Sandbox inspector"),
-                      h.div.class(cx(stylex.attrs(styles.inspectorBox))).children(
-                        h.span.class(cx(stylex.attrs(styles.dim))).children("Content identity"),
-                        h.div.class(cx(stylex.attrs(styles.kvRow))).children(
-                          h.span.class(cx(stylex.attrs(styles.muted))).children("Blake3"),
-                          h.span.class(cx(stylex.attrs(styles.cyanText))).children(activeTab.hash),
-                        ),
-                        h.div.class(cx(stylex.attrs(styles.kvRow))).children(
-                          h.span.class(cx(stylex.attrs(styles.muted))).children("Local cache"),
-                          h.span
-                            .class(
-                              cx(
-                                stylex.attrs(
-                                  model.activeTab === "blocked"
-                                    ? styles.coralText
-                                    : styles.emeraldText,
-                                ),
-                              ),
-                            )
-                            .children(activeTab.cacheLabel),
-                        ),
-                        h.div.class(cx(stylex.attrs(styles.kvRow))).children(
-                          h.span.class(cx(stylex.attrs(styles.muted))).children("Binary size"),
-                          h.span(activeTab.size),
-                        ),
-                      ),
-                      h.div.class(cx(stylex.attrs(styles.inspectorBox))).children(
-                        h.span.class(cx(stylex.attrs(styles.dim))).children("Granted capabilities"),
-                        h.div.class(cx(stylex.attrs(styles.kvRow))).children(
-                          h.span.class(cx(stylex.attrs(styles.muted))).children("Framebuffer"),
-                          h.span
-                            .class(
-                              cx(
-                                stylex.attrs(
-                                  model.activeTab === "blocked"
-                                    ? styles.coralText
-                                    : styles.emeraldText,
-                                ),
-                              ),
-                            )
-                            .children(
-                              activeTab.status === "blocked" ? "Denied" : "Allow (buffer handles)",
+                      h.div.class(cx(stylex.attrs(styles.inspectorGrid))).children(
+                        h.div.class(cx(stylex.attrs(styles.inspectorBox))).children(
+                          h.span.class(cx(stylex.attrs(styles.dim))).children("Content identity"),
+                          h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+                            h.span.class(cx(stylex.attrs(styles.muted))).children("Blake3"),
+                            h.span.class(cx(stylex.attrs(styles.cyanText, styles.kvValue))).children(
+                              activeTab.hash,
                             ),
-                        ),
-                        h.div.class(cx(stylex.attrs(styles.kvRow))).children(
-                          h.span.class(cx(stylex.attrs(styles.muted))).children("Containers"),
-                          h.span
-                            .class(
-                              cx(
-                                stylex.attrs(
-                                  model.activeTab === "ballpoint"
-                                    ? styles.cyanText
-                                    : styles.coralText,
+                          ),
+                          h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+                            h.span.class(cx(stylex.attrs(styles.muted))).children("Local cache"),
+                            h.span
+                              .class(
+                                cx(
+                                  stylex.attrs(
+                                    model.activeTab === "blocked"
+                                      ? styles.coralText
+                                      : styles.emeraldText,
+                                    styles.kvValue,
+                                  ),
                                 ),
+                              )
+                              .children(activeTab.cacheLabel),
+                          ),
+                          h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+                            h.span.class(cx(stylex.attrs(styles.muted))).children("Binary size"),
+                            h.span.class(cx(stylex.attrs(styles.kvValue))).children(activeTab.size),
+                          ),
+                        ),
+                        h.div.class(cx(stylex.attrs(styles.inspectorBox))).children(
+                          h.span.class(cx(stylex.attrs(styles.dim))).children("Granted capabilities"),
+                          h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+                            h.span.class(cx(stylex.attrs(styles.muted))).children("Framebuffer"),
+                            h.span
+                              .class(
+                                cx(
+                                  stylex.attrs(
+                                    model.activeTab === "blocked"
+                                      ? styles.coralText
+                                      : styles.emeraldText,
+                                    styles.kvValue,
+                                  ),
+                                ),
+                              )
+                              .children(
+                                activeTab.status === "blocked" ? "Denied" : "Allow (buffer handles)",
                               ),
-                            )
-                            .children(activeTab.containers),
+                          ),
+                          h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+                            h.span.class(cx(stylex.attrs(styles.muted))).children("Containers"),
+                            h.span
+                              .class(
+                                cx(
+                                  stylex.attrs(
+                                    model.activeTab === "ballpoint"
+                                      ? styles.cyanText
+                                      : styles.coralText,
+                                    styles.kvValue,
+                                  ),
+                                ),
+                              )
+                              .children(activeTab.containers),
+                          ),
+                          h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+                            h.span.class(cx(stylex.attrs(styles.muted))).children("Filesystem"),
+                            h.span.class(cx(stylex.attrs(styles.coralText, styles.kvValue))).children(
+                              "none",
+                            ),
+                          ),
+                          h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+                            h.span.class(cx(stylex.attrs(styles.muted))).children("Network"),
+                            h.span.class(cx(stylex.attrs(styles.coralText, styles.kvValue))).children(
+                              "none",
+                            ),
+                          ),
                         ),
-                        h.div.class(cx(stylex.attrs(styles.kvRow))).children(
-                          h.span.class(cx(stylex.attrs(styles.muted))).children("Filesystem"),
-                          h.span.class(cx(stylex.attrs(styles.coralText))).children("none"),
-                        ),
-                        h.div.class(cx(stylex.attrs(styles.kvRow))).children(
-                          h.span.class(cx(stylex.attrs(styles.muted))).children("Network"),
-                          h.span.class(cx(stylex.attrs(styles.coralText))).children("none"),
-                        ),
-                      ),
-                      h.div.class(cx(stylex.attrs(styles.inspectorBox))).children(
-                        h.span.class(cx(stylex.attrs(styles.dim))).children("Live telemetry"),
-                        h.div.class(cx(stylex.attrs(styles.kvRow))).children(
-                          h.span.class(cx(stylex.attrs(styles.muted))).children("Fuel"),
-                          h.span(activeTab.fuel),
-                        ),
-                        h.div.class(cx(stylex.attrs(styles.kvRow))).children(
-                          h.span.class(cx(stylex.attrs(styles.muted))).children("Linear memory"),
-                          h.span(activeTab.memory),
+                        h.div.class(cx(stylex.attrs(styles.inspectorBox))).children(
+                          h.span.class(cx(stylex.attrs(styles.dim))).children("Live telemetry"),
+                          h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+                            h.span.class(cx(stylex.attrs(styles.muted))).children("Fuel"),
+                            h.span.class(cx(stylex.attrs(styles.kvValue))).children(activeTab.fuel),
+                          ),
+                          h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+                            h.span.class(cx(stylex.attrs(styles.muted))).children("Linear memory"),
+                            h.span.class(cx(stylex.attrs(styles.kvValue))).children(
+                              activeTab.memory,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -703,17 +832,43 @@ export const styles = stylex.create({
     width: "100%",
     maxWidth: "1060px",
     marginInline: "auto",
-    paddingInline: "24px",
+    paddingInline: {
+      default: "24px",
+      "@media (max-width: 640px)": "16px",
+    },
   },
   nav: {
     width: "100%",
   },
   navInner: {
     display: "flex",
+    flexDirection: {
+      default: "row",
+      "@media (max-width: 720px)": "column",
+    },
+    alignItems: {
+      default: "center",
+      "@media (max-width: 720px)": "stretch",
+    },
+    justifyContent: "space-between",
+    paddingBlock: {
+      default: "24px",
+      "@media (max-width: 720px)": "14px",
+    },
+    gap: {
+      default: "16px",
+      "@media (max-width: 720px)": "0px",
+    },
+  },
+  navTopRow: {
+    display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingBlock: "24px",
-    gap: "16px",
+    gap: "12px",
+    width: {
+      default: "auto",
+      "@media (max-width: 720px)": "100%",
+    },
   },
   brand: {
     display: "flex",
@@ -722,6 +877,7 @@ export const styles = stylex.create({
     fontWeight: 600,
     fontSize: "16px",
     letterSpacing: "-0.01em",
+    minWidth: 0,
   },
   brandMark: {
     width: "30px",
@@ -729,19 +885,101 @@ export const styles = stylex.create({
     display: "block",
     flexShrink: 0,
   },
-  navLinks: {
-    display: "flex",
+  menuBtn: {
+    display: {
+      default: "none",
+      "@media (max-width: 720px)": "inline-flex",
+    },
     alignItems: "center",
-    gap: "20px",
+    justifyContent: "center",
+    minHeight: "38px",
+    paddingBlock: "7px",
+    paddingInline: "14px",
+    borderRadius: "9px",
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: "#2a2f40",
+    backgroundColor: {
+      default: "#141824",
+      ":hover": "#1c2233",
+    },
+    color: "#e2e8f0",
     fontSize: "14px",
+    fontWeight: 500,
+    cursor: "pointer",
+  },
+  navLinks: {
+    display: {
+      default: "flex",
+      "@media (max-width: 720px)": "none",
+    },
+    flexDirection: {
+      default: "row",
+      "@media (max-width: 720px)": "column",
+    },
+    alignItems: {
+      default: "center",
+      "@media (max-width: 720px)": "stretch",
+    },
+    gap: {
+      default: "20px",
+      "@media (max-width: 720px)": "4px",
+    },
+    width: {
+      default: "auto",
+      "@media (max-width: 720px)": "100%",
+    },
+    marginTop: {
+      default: "0px",
+      "@media (max-width: 720px)": "12px",
+    },
+    paddingTop: {
+      default: "0px",
+      "@media (max-width: 720px)": "10px",
+    },
+    borderTopWidth: {
+      default: "0px",
+      "@media (max-width: 720px)": "1px",
+    },
+    borderTopStyle: "solid",
+    borderTopColor: "#232838",
+    fontSize: {
+      default: "14px",
+      "@media (max-width: 720px)": "15px",
+    },
     color: "#949eb4",
+  },
+  navLinksOpen: {
+    display: {
+      default: "flex",
+      "@media (max-width: 720px)": "flex",
+    },
   },
   navLink: {
     color: {
       default: "#949eb4",
       ":hover": "#f0f4fc",
     },
-    transitionProperty: "color",
+    backgroundColor: {
+      default: "transparent",
+      "@media (max-width: 720px)": {
+        default: "transparent",
+        ":hover": "#161a26",
+      },
+    },
+    paddingBlock: {
+      default: "0px",
+      "@media (max-width: 720px)": "10px",
+    },
+    paddingInline: {
+      default: "0px",
+      "@media (max-width: 720px)": "12px",
+    },
+    borderRadius: {
+      default: "0px",
+      "@media (max-width: 720px)": "8px",
+    },
+    transitionProperty: "color, background-color",
     transitionDuration: "140ms",
   },
   navLinkActive: {
@@ -749,12 +987,21 @@ export const styles = stylex.create({
     fontWeight: 600,
   },
   hero: {
-    paddingTop: "80px",
-    paddingBottom: "56px",
+    paddingTop: {
+      default: "80px",
+      "@media (max-width: 640px)": "28px",
+    },
+    paddingBottom: {
+      default: "56px",
+      "@media (max-width: 640px)": "28px",
+    },
     display: "flex",
     flexDirection: "column",
     alignItems: "flex-start",
-    gap: "22px",
+    gap: {
+      default: "22px",
+      "@media (max-width: 640px)": "16px",
+    },
   },
   pill: {
     display: "inline-flex",
@@ -769,6 +1016,14 @@ export const styles = stylex.create({
     borderColor: "#2a2f40",
     fontSize: "13px",
     color: "#949eb4",
+    maxWidth: "100%",
+    flexShrink: 0,
+  },
+  tabStripPill: {
+    display: {
+      default: "inline-flex",
+      "@media (max-width: 768px)": "none",
+    },
   },
   dotEmerald: {
     width: "7px",
@@ -796,16 +1051,16 @@ export const styles = stylex.create({
   },
   heroTitle: {
     margin: 0,
-    fontSize: "clamp(2.3rem, 5.2vw, 3.75rem)",
-    lineHeight: 1.06,
-    letterSpacing: "-0.035em",
+    fontSize: "clamp(1.95rem, 5.2vw, 3.75rem)",
+    lineHeight: 1.08,
+    letterSpacing: "-0.03em",
     fontWeight: 700,
     maxWidth: "820px",
     color: "#f8fafc",
   },
   heroSub: {
     margin: 0,
-    fontSize: "clamp(1rem, 2vw, 1.2rem)",
+    fontSize: "clamp(0.975rem, 2vw, 1.18rem)",
     lineHeight: 1.6,
     color: "#949eb4",
     maxWidth: "660px",
@@ -816,11 +1071,23 @@ export const styles = stylex.create({
     alignItems: "center",
     gap: "12px",
     paddingTop: "6px",
+    width: {
+      default: "auto",
+      "@media (max-width: 640px)": "100%",
+    },
   },
   primaryBtn: {
     display: "inline-flex",
     alignItems: "center",
+    justifyContent: "center",
+    textAlign: "center",
     gap: "8px",
+    minHeight: "44px",
+    width: {
+      default: "auto",
+      "@media (max-width: 640px)": "100%",
+    },
+    maxWidth: "100%",
     paddingBlock: "11px",
     paddingInline: "18px",
     borderRadius: "10px",
@@ -841,7 +1108,15 @@ export const styles = stylex.create({
   secondaryBtn: {
     display: "inline-flex",
     alignItems: "center",
+    justifyContent: "center",
+    textAlign: "center",
     gap: "8px",
+    minHeight: "44px",
+    width: {
+      default: "auto",
+      "@media (max-width: 640px)": "100%",
+    },
+    maxWidth: "100%",
     paddingBlock: "11px",
     paddingInline: "16px",
     borderRadius: "10px",
@@ -861,7 +1136,13 @@ export const styles = stylex.create({
   },
   windowFrame: {
     marginTop: "12px",
-    borderRadius: "14px",
+    width: "100%",
+    minWidth: 0,
+    scrollMarginTop: "16px",
+    borderRadius: {
+      default: "14px",
+      "@media (max-width: 640px)": "12px",
+    },
     borderWidth: "1px",
     borderStyle: "solid",
     borderColor: "#2a2f40",
@@ -875,7 +1156,10 @@ export const styles = stylex.create({
     justifyContent: "space-between",
     gap: "8px",
     paddingBlock: "8px",
-    paddingInline: "12px",
+    paddingInline: {
+      default: "12px",
+      "@media (max-width: 640px)": "8px",
+    },
     backgroundColor: "#0e111a",
     borderBottomWidth: "1px",
     borderBottomStyle: "solid",
@@ -886,14 +1170,28 @@ export const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     gap: "6px",
+    minWidth: 0,
+    width: {
+      default: "auto",
+      "@media (max-width: 768px)": "100%",
+    },
     flexWrap: "wrap",
   },
   tabBtn: {
     display: "inline-flex",
     alignItems: "center",
     gap: "8px",
+    minHeight: {
+      default: "auto",
+      "@media (max-width: 768px)": "36px",
+    },
+    maxWidth: "100%",
+    minWidth: 0,
     paddingBlock: "6px",
-    paddingInline: "12px",
+    paddingInline: {
+      default: "12px",
+      "@media (max-width: 640px)": "10px",
+    },
     borderRadius: "7px",
     borderWidth: "1px",
     borderStyle: "solid",
@@ -903,7 +1201,13 @@ export const styles = stylex.create({
       ":hover": "#161a26",
     },
     color: "#949eb4",
-    fontSize: "13px",
+    fontSize: {
+      default: "13px",
+      "@media (max-width: 640px)": "12.5px",
+    },
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
     cursor: "pointer",
   },
   tabBtnActive: {
@@ -914,9 +1218,12 @@ export const styles = stylex.create({
   urlBar: {
     display: "flex",
     alignItems: "center",
-    gap: "10px",
+    gap: "8px",
     paddingBlock: "8px",
-    paddingInline: "12px",
+    paddingInline: {
+      default: "12px",
+      "@media (max-width: 640px)": "8px",
+    },
     backgroundColor: "#131620",
     borderBottomWidth: "1px",
     borderBottomStyle: "solid",
@@ -924,8 +1231,9 @@ export const styles = stylex.create({
     flexWrap: "wrap",
   },
   urlInputFake: {
-    flex: "1 1 260px",
+    flex: "1 1 180px",
     minWidth: 0,
+    maxWidth: "100%",
     paddingBlock: "7px",
     paddingInline: "12px",
     borderRadius: "7px",
@@ -940,6 +1248,12 @@ export const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   inspectorToggle: {
+    minHeight: "34px",
+    width: {
+      default: "auto",
+      "@media (max-width: 520px)": "100%",
+    },
+    maxWidth: "100%",
     paddingBlock: "6px",
     paddingInline: "10px",
     borderRadius: "7px",
@@ -953,18 +1267,31 @@ export const styles = stylex.create({
     color: "#34d399",
     fontSize: "12px",
     fontWeight: 500,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
     cursor: "pointer",
   },
   windowBody: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
-    minHeight: "420px",
+    minHeight: {
+      default: "420px",
+      "@media (max-width: 860px)": "auto",
+    },
   },
   windowBodySplit: {
-    gridTemplateColumns: "minmax(0, 1fr) 290px",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr) 290px",
+      "@media (max-width: 860px)": "minmax(0, 1fr)",
+    },
   },
   viewportStage: {
-    padding: "28px",
+    minWidth: 0,
+    padding: {
+      default: "28px",
+      "@media (max-width: 640px)": "16px",
+    },
     display: "flex",
     flexDirection: "column",
     justifyContent: "space-between",
@@ -974,32 +1301,103 @@ export const styles = stylex.create({
   },
   stageCanvas: {
     padding: 0,
+    gap: 0,
     backgroundColor: "#0b0d14",
   },
   liveCanvas: {
     width: "100%",
-    height: "100%",
-    minHeight: "420px",
+    flex: {
+      default: "1 1 auto",
+      "@media (max-width: 860px)": "0 0 auto",
+    },
+    height: {
+      default: "100%",
+      "@media (max-width: 860px)": "auto",
+    },
+    minHeight: {
+      default: "380px",
+      "@media (max-width: 860px)": "0px",
+    },
+    aspectRatio: {
+      default: "auto",
+      "@media (max-width: 860px)": "32 / 21",
+    },
     display: "block",
     cursor: "default",
     outline: "none",
+    touchAction: "none",
   },
-  stageHello: {
-    backgroundImage:
-      "radial-gradient(circle at 36% 48%, rgba(251, 113, 133, 0.35), transparent 28%), radial-gradient(circle at 68% 55%, rgba(56, 189, 248, 0.28), transparent 36%), linear-gradient(135deg, #10203a 0%, #0d1729 100%)",
+  canvasBar: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "8px",
+    paddingBlock: "8px",
+    paddingInline: {
+      default: "12px",
+      "@media (max-width: 640px)": "10px",
+    },
+    backgroundColor: "#0e111a",
+    borderTopWidth: "1px",
+    borderTopStyle: "solid",
+    borderTopColor: "#232838",
+    flexShrink: 0,
   },
-  stagePaint: {
-    backgroundColor: "#12151f",
-    backgroundImage:
-      "radial-gradient(rgba(148, 163, 184, 0.18) 1px, transparent 1px)",
-    backgroundSize: "20px 20px",
+  canvasHint: {
+    fontSize: "12px",
+    color: "#7f8aa3",
+    lineHeight: 1.4,
+  },
+  canvasControls: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    width: {
+      default: "auto",
+      "@media (max-width: 640px)": "100%",
+    },
+    gap: "6px",
+  },
+  canvasCtrlBtn: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flex: {
+      default: "0 0 auto",
+      "@media (max-width: 640px)": "1 1 auto",
+    },
+    minHeight: {
+      default: "30px",
+      "@media (max-width: 640px)": "34px",
+    },
+    paddingBlock: "5px",
+    paddingInline: "10px",
+    borderRadius: "7px",
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: "#2a2f40",
+    backgroundColor: {
+      default: "#161a26",
+      ":hover": "#22283b",
+    },
+    color: "#dbe4f3",
+    fontSize: "12px",
+    fontWeight: 500,
+    whiteSpace: "nowrap",
+    cursor: "pointer",
   },
   stageBlocked: {
     backgroundColor: "#0e1017",
     justifyContent: "center",
     alignItems: "center",
+    minHeight: {
+      default: "420px",
+      "@media (max-width: 860px)": "240px",
+    },
   },
   blockedCard: {
+    width: "100%",
     maxWidth: "460px",
     padding: "20px",
     borderRadius: "10px",
@@ -1012,17 +1410,44 @@ export const styles = stylex.create({
     gap: "10px",
   },
   inspectorPane: {
-    borderLeftWidth: "1px",
+    minWidth: 0,
+    borderLeftWidth: {
+      default: "1px",
+      "@media (max-width: 860px)": "0px",
+    },
     borderLeftStyle: "solid",
     borderLeftColor: "#232838",
+    borderTopWidth: {
+      default: "0px",
+      "@media (max-width: 860px)": "1px",
+    },
+    borderTopStyle: "solid",
+    borderTopColor: "#232838",
     backgroundColor: "#11141e",
-    padding: "16px",
+    padding: {
+      default: "16px",
+      "@media (max-width: 640px)": "12px",
+    },
     display: "flex",
     flexDirection: "column",
     gap: "12px",
     fontSize: "12.5px",
   },
+  inspectorGrid: {
+    display: {
+      default: "flex",
+      "@media (max-width: 860px)": "grid",
+    },
+    flexDirection: "column",
+    gridTemplateColumns: {
+      default: "none",
+      "@media (max-width: 860px)": "repeat(auto-fit, minmax(min(100%, 210px), 1fr))",
+      "@media (max-width: 520px)": "minmax(0, 1fr)",
+    },
+    gap: "10px",
+  },
   inspectorBox: {
+    minWidth: 0,
     padding: "10px",
     borderRadius: "8px",
     backgroundColor: "#0d0f16",
@@ -1038,16 +1463,31 @@ export const styles = stylex.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: "8px",
+    minWidth: 0,
+    flexWrap: "wrap",
+  },
+  kvValue: {
+    marginLeft: "auto",
+    textAlign: "right",
+    minWidth: 0,
+    overflowWrap: "anywhere",
   },
   section: {
-    paddingBlock: "56px",
+    paddingBlock: {
+      default: "56px",
+      "@media (max-width: 640px)": "36px",
+    },
+    scrollMarginTop: "16px",
     display: "flex",
     flexDirection: "column",
-    gap: "24px",
+    gap: {
+      default: "24px",
+      "@media (max-width: 640px)": "18px",
+    },
   },
   sectionTitle: {
     margin: 0,
-    fontSize: "clamp(1.5rem, 3vw, 2rem)",
+    fontSize: "clamp(1.45rem, 3vw, 2rem)",
     letterSpacing: "-0.025em",
     fontWeight: 650,
     color: "#f8fafc",
@@ -1062,16 +1502,27 @@ export const styles = stylex.create({
   grid2: {
     width: "100%",
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+    gridTemplateColumns: {
+      default: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))",
+      "@media (max-width: 640px)": "minmax(0, 1fr)",
+    },
     gap: "18px",
   },
   grid3: {
+    width: "100%",
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+    gridTemplateColumns: {
+      default: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
+      "@media (max-width: 640px)": "minmax(0, 1fr)",
+    },
     gap: "16px",
   },
   card: {
-    padding: "22px",
+    minWidth: 0,
+    padding: {
+      default: "22px",
+      "@media (max-width: 640px)": "18px",
+    },
     borderRadius: "12px",
     backgroundColor: "#131620",
     borderWidth: "1px",
@@ -1094,19 +1545,33 @@ export const styles = stylex.create({
     color: "#949eb4",
   },
   archGrid: {
+    width: "100%",
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+    gridTemplateColumns: {
+      default: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
+      "@media (max-width: 768px)": "minmax(0, 1fr)",
+    },
     gap: "18px",
     alignItems: "start",
   },
   layerList: {
+    minWidth: 0,
     display: "flex",
     flexDirection: "column",
     gap: "10px",
   },
   layerButton: {
+    width: "100%",
+    minWidth: 0,
     textAlign: "left",
-    padding: "16px 18px",
+    paddingBlock: {
+      default: "16px",
+      "@media (max-width: 640px)": "14px",
+    },
+    paddingInline: {
+      default: "18px",
+      "@media (max-width: 640px)": "16px",
+    },
     borderRadius: "10px",
     borderWidth: "1px",
     borderStyle: "solid",
@@ -1125,7 +1590,11 @@ export const styles = stylex.create({
     backgroundColor: "#172031",
   },
   layerDetail: {
-    padding: "22px",
+    minWidth: 0,
+    padding: {
+      default: "22px",
+      "@media (max-width: 640px)": "18px",
+    },
     borderRadius: "12px",
     backgroundColor: "#131620",
     borderWidth: "1px",
@@ -1137,16 +1606,32 @@ export const styles = stylex.create({
   },
   codeBlock: {
     margin: 0,
-    padding: "14px 16px",
+    width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
+    paddingBlock: {
+      default: "14px",
+      "@media (max-width: 640px)": "12px",
+    },
+    paddingInline: {
+      default: "16px",
+      "@media (max-width: 640px)": "14px",
+    },
     borderRadius: "9px",
     backgroundColor: "#0b0d13",
     borderWidth: "1px",
     borderStyle: "solid",
     borderColor: "#232838",
-    fontSize: "13px",
+    fontSize: {
+      default: "13px",
+      "@media (max-width: 640px)": "12px",
+    },
     lineHeight: 1.55,
     color: "#cbd5e1",
-    overflowX: "auto",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    wordBreak: "break-word",
+    overflowX: "hidden",
   },
   muted: {
     color: "#949eb4",
@@ -1168,9 +1653,11 @@ export const styles = stylex.create({
     borderTopWidth: "1px",
     borderTopStyle: "solid",
     borderTopColor: "#232838",
-    paddingBlock: "28px",
+    paddingTop: "24px",
+    paddingBottom: "max(24px, env(safe-area-inset-bottom))",
     color: "#6b7690",
     fontSize: "13.5px",
+    lineHeight: 1.5,
   },
   footerInner: {
     display: "flex",

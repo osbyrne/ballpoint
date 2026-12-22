@@ -460,52 +460,95 @@ export class BallpointCanvasController {
       return [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
     };
 
+    const dispatchKey = (key: string, kind: number) => {
+      const code = mapKeyCode(key);
+      const cp = key.length === 1 ? key.codePointAt(0) ?? 0 : 0;
+      this.session?.sendKey(kind, code, cp);
+    };
+
     const onMove = (ev: PointerEvent) => {
       const [x, y] = getNorm(ev);
-      this.session?.sendPointer(0, x, y, ev.button);
+      this.session?.sendPointer(0, x, y, Math.max(0, ev.button));
     };
     const onDown = (ev: PointerEvent) => {
-      canvas.focus();
+      canvas.focus({ preventScroll: true });
+      try {
+        canvas.setPointerCapture(ev.pointerId);
+      } catch {
+        // Ignore capture failures on synthetic or unsupported pointer events.
+      }
       const [x, y] = getNorm(ev);
-      this.session?.sendPointer(1, x, y, ev.button);
+      this.session?.sendPointer(1, x, y, Math.max(0, ev.button));
     };
-    const onUp = (ev: PointerEvent) => {
+    const onUpOrCancel = (ev: PointerEvent) => {
+      try {
+        if (canvas.hasPointerCapture(ev.pointerId)) {
+          canvas.releasePointerCapture(ev.pointerId);
+        }
+      } catch {
+        // Ignore capture release failures.
+      }
       const [x, y] = getNorm(ev);
-      this.session?.sendPointer(2, x, y, ev.button);
+      this.session?.sendPointer(2, x, y, Math.max(0, ev.button));
     };
     const onKeyDown = (ev: KeyboardEvent) => {
       const code = mapKeyCode(ev.key);
-      const cp = ev.key.length === 1 ? ev.key.codePointAt(0) ?? 0 : 0;
       if (code === 4) ev.preventDefault();
-      this.session?.sendKey(0, code, cp);
+      dispatchKey(ev.key, 0);
     };
     const onKeyUp = (ev: KeyboardEvent) => {
-      const code = mapKeyCode(ev.key);
-      const cp = ev.key.length === 1 ? ev.key.codePointAt(0) ?? 0 : 0;
-      this.session?.sendKey(1, code, cp);
+      dispatchKey(ev.key, 1);
+    };
+    const onCustomKey = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ key?: string }>).detail;
+      if (!detail?.key) return;
+      dispatchKey(detail.key, 0);
+      dispatchKey(detail.key, 1);
+    };
+    const onCustomReset = () => {
+      if (!this.session) return;
+      const cached = this.session.cached;
+      this.session.destroy();
+      this.session = new WebTabSession(cached, 0);
+      this.lastTick = performance.now();
     };
 
     canvas.addEventListener("pointermove", onMove);
     canvas.addEventListener("pointerdown", onDown);
-    canvas.addEventListener("pointerup", onUp);
+    canvas.addEventListener("pointerup", onUpOrCancel);
+    canvas.addEventListener("pointercancel", onUpOrCancel);
     canvas.addEventListener("keydown", onKeyDown);
     canvas.addEventListener("keyup", onKeyUp);
+    canvas.addEventListener("ballpoint:key", onCustomKey);
+    canvas.addEventListener("ballpoint:reset", onCustomReset);
     this.boundCleanup = () => {
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerdown", onDown);
-      canvas.removeEventListener("pointerup", onUp);
+      canvas.removeEventListener("pointerup", onUpOrCancel);
+      canvas.removeEventListener("pointercancel", onUpOrCancel);
       canvas.removeEventListener("keydown", onKeyDown);
       canvas.removeEventListener("keyup", onKeyUp);
+      canvas.removeEventListener("ballpoint:key", onCustomKey);
+      canvas.removeEventListener("ballpoint:reset", onCustomReset);
     };
+
+    if (this.ctx) {
+      this.ctx.fillStyle = "#0b0d14";
+      this.ctx.fillRect(0, 0, canvas.width || 640, canvas.height || 420);
+    }
 
     const targetUrl = wasmUrl;
     void (async () => {
-      await preloadAllExamples();
-      const cached = await preloadWasmModule(targetUrl);
-      if (this.canvas !== canvas || this.currentUrl !== targetUrl) return;
-      this.session = new WebTabSession(cached, 0);
-      this.lastTick = performance.now();
-      this.startLoop();
+      try {
+        await preloadAllExamples();
+        const cached = await preloadWasmModule(targetUrl);
+        if (this.canvas !== canvas || this.currentUrl !== targetUrl) return;
+        this.session = new WebTabSession(cached, 0);
+        this.lastTick = performance.now();
+        this.startLoop();
+      } catch {
+        // Keep canvas cleanly blank if module loading fails offline.
+      }
     })();
   }
 
@@ -516,8 +559,8 @@ export class BallpointCanvasController {
       this.lastTick = now;
 
       const rect = this.canvas.getBoundingClientRect();
-      const viewW = Math.max(320, Math.round(rect.width || 640));
-      const viewH = Math.max(220, Math.round(rect.height || 380));
+      const viewW = rect.width > 0 ? Math.max(1, Math.round(rect.width)) : 640;
+      const viewH = rect.height > 0 ? Math.max(1, Math.round(rect.height)) : 420;
 
       this.session.tickFrame(viewW, viewH, dtMs);
       const frame = this.session.takePresentedFrame();

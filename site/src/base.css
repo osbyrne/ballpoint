@@ -8,11 +8,20 @@ html,
 body {
   margin: 0;
   padding: 0;
+  max-width: 100%;
   background-color: #0d0f16;
   color: #f0f4fc;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
   text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 a {
@@ -28,4 +37,16 @@ button {
 code,
 pre {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+[data-ballpoint-tabs]::-webkit-scrollbar {
+  display: none;
+}
+
+canvas[data-ballpoint-wasm] {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
