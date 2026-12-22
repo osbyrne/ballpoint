@@ -370,17 +370,13 @@ export const App = Html.component({
           ),
           h.div.class(cx(stylex.attrs(styles.ctaRow))).children(
             h.a
-              .attr("href", "/examples")
+              .attr("href", "https://github.com/osbyrne/ballpoint/releases/latest/download/Ballpoint-macos-arm64.dmg")
               .class(cx(stylex.attrs(styles.primaryBtn)))
-              .on("click", () => Message.Navigate({ page: "examples" }), { preventDefault: true })
-              .children("Browse Wasm examples"),
-            h.button
-              .attr("type", "button")
+              .children("Download for macOS (Apple silicon)"),
+            h.a
+              .attr("href", "nix-app-store://install?flake=github%3Aosbyrne%2Fballpoint&name=Ballpoint")
               .class(cx(stylex.attrs(styles.secondaryBtn)))
-              .on("click", Message.CopyCommand({ id: "hero", text: QUICKSTART_CMD }))
-              .children(
-                model.copiedCommand === "hero" ? "Copied build commands" : "Copy build commands",
-              ),
+              .children("Download with Nix App Store"),
           ),
         ),
 

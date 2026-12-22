@@ -15,6 +15,9 @@ describe("Ballpoint landing page", () => {
       HtmlServer.renderToHtml(App, { initialPath: "/" }),
     );
     expect(html).toContain("An app browser built from the framebuffer up.");
+    expect(html).toContain('href="https://github.com/osbyrne/ballpoint/releases/latest/download/Ballpoint-macos-arm64.dmg"');
+    expect(html).toContain('href="nix-app-store://install?flake=github%3Aosbyrne%2Fballpoint&amp;name=Ballpoint"');
+    expect(html).toContain("Download with Nix App Store");
     expect(html).toContain("/icon.png");
     expect(html).toContain("Hello Pixels");
     expect(html).toContain("Paint Pad");
