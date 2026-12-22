@@ -1,6 +1,6 @@
 //! URL and local path parsing for Ballpoint tabs.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 /// A resolved navigation target in Ballpoint.
@@ -10,13 +10,15 @@ pub enum BallpointUrl {
     NewTab,
     /// A local `.wasm` file path (from a raw path or `file://` URL).
     LocalFile(PathBuf),
+    /// A remote HTTP/HTTPS `.wasm` URL fetched by the host and cached by BLAKE3 hash.
+    RemoteUrl(String),
     /// A content-addressed BLAKE3 hash already present in the local store.
     ContentHash(String),
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum UrlError {
-    #[error("unsupported URL scheme `{0}`; v0.1 supports local paths, file://, blake3:, and ballpoint://newtab")]
+    #[error("unsupported URL scheme `{0}`; supported schemes are https://, http://, file://, blake3:, and ballpoint://newtab")]
     UnsupportedScheme(String),
     #[error("invalid blake3 hash `{0}`: expected 64 lowercase hex characters")]
     InvalidBlake3Hash(String),
@@ -28,7 +30,10 @@ impl BallpointUrl {
     /// Parse user input from the URL bar into a navigation target.
     pub fn parse(raw: &str) -> Result<Self, UrlError> {
         let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("ballpoint://newtab") || trimmed.eq_ignore_ascii_case("about:blank") {
+        if trimmed.is_empty()
+            || trimmed.eq_ignore_ascii_case("ballpoint://newtab")
+            || trimmed.eq_ignore_ascii_case("about:blank")
+        {
             return Ok(Self::NewTab);
         }
 
@@ -50,9 +55,20 @@ impl BallpointUrl {
         }
 
         if let Some((scheme, _)) = trimmed.split_once("://") {
-            if !scheme.is_empty() && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.') {
+            if scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http") {
+                return Ok(Self::RemoteUrl(trimmed.to_string()));
+            }
+            if !scheme.is_empty()
+                && scheme
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.')
+            {
                 return Err(UrlError::UnsupportedScheme(scheme.to_string()));
             }
+        }
+
+        if looks_like_schemeless_url(trimmed) && !Path::new(trimmed).exists() {
+            return Ok(Self::RemoteUrl(format!("https://{trimmed}")));
         }
 
         Ok(Self::LocalFile(expand_tilde(trimmed)))
@@ -63,6 +79,7 @@ impl BallpointUrl {
         match self {
             Self::NewTab => "ballpoint://newtab".to_string(),
             Self::LocalFile(path) => path.display().to_string(),
+            Self::RemoteUrl(url) => url.clone(),
             Self::ContentHash(hash) => format!("blake3:{hash}"),
         }
     }
@@ -76,9 +93,44 @@ impl BallpointUrl {
                 .and_then(|s| s.to_str())
                 .unwrap_or("local.wasm")
                 .to_string(),
+            Self::RemoteUrl(url) => url
+                .split('?')
+                .next()
+                .and_then(|s| s.rsplit('/').find(|seg| !seg.is_empty()))
+                .unwrap_or("remote.wasm")
+                .to_string(),
             Self::ContentHash(hash) => format!("blake3:{}", &hash[..12.min(hash.len())]),
         }
     }
+}
+
+/// Detect schemeless host/path URLs like `ballpoint.osbyrne.workers.dev/examples/paintpad.wasm`.
+fn looks_like_schemeless_url(s: &str) -> bool {
+    if s.starts_with('/') || s.starts_with("./") || s.starts_with("../") || s.starts_with("~/") {
+        return false;
+    }
+    let Some((host_port, rest)) = s.split_once('/') else {
+        return false;
+    };
+    if rest.is_empty() || host_port.is_empty() {
+        return false;
+    }
+    let host = host_port.split(':').next().unwrap_or(host_port);
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    // Must look like a domain name (contains a dot, no spaces, valid hostname chars, non-empty TLD).
+    if !host.contains('.') || host.starts_with('.') || host.ends_with('.') {
+        return false;
+    }
+    let Some(tld) = host.rsplit('.').next() else {
+        return false;
+    };
+    if tld.len() < 2 || !tld.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return false;
+    }
+    host.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
 }
 
 fn expand_tilde(path: &str) -> PathBuf {
@@ -140,10 +192,28 @@ mod tests {
             BallpointUrl::parse("file:///tmp/my%20app.wasm").unwrap(),
             BallpointUrl::LocalFile(PathBuf::from("/tmp/my app.wasm"))
         );
+        assert_eq!(
+            BallpointUrl::parse("./apps/paint_pad.wasm").unwrap(),
+            BallpointUrl::LocalFile(PathBuf::from("./apps/paint_pad.wasm"))
+        );
     }
 
     #[test]
-    fn parses_blake3_and_rejects_http_for_now() {
+    fn parses_https_schemeless_urls_and_blake3() {
+        assert_eq!(
+            BallpointUrl::parse("https://ballpoint.osbyrne.workers.dev/examples/paintpad.wasm")
+                .unwrap(),
+            BallpointUrl::RemoteUrl(
+                "https://ballpoint.osbyrne.workers.dev/examples/paintpad.wasm".to_string()
+            )
+        );
+        assert_eq!(
+            BallpointUrl::parse("ballpoint.osbyrne.workers.dev/examples/paintpad.wasm").unwrap(),
+            BallpointUrl::RemoteUrl(
+                "https://ballpoint.osbyrne.workers.dev/examples/paintpad.wasm".to_string()
+            )
+        );
+
         let valid = "a".repeat(64);
         assert_eq!(
             BallpointUrl::parse(&format!("blake3:{valid}")).unwrap(),
@@ -154,7 +224,7 @@ mod tests {
             Err(UrlError::InvalidBlake3Hash(_))
         ));
         assert!(matches!(
-            BallpointUrl::parse("https://example.com/app.wasm"),
+            BallpointUrl::parse("ftp://example.com/app.wasm"),
             Err(UrlError::UnsupportedScheme(_))
         ));
     }

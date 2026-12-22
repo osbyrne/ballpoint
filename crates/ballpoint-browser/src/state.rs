@@ -256,6 +256,7 @@ impl BrowserState {
 
         let artifact = match &target {
             BallpointUrl::LocalFile(path) => store.load_local_file(path),
+            BallpointUrl::RemoteUrl(url) => store.load_remote_url(url),
             BallpointUrl::ContentHash(hash) => store.load_by_hash(hash),
             BallpointUrl::NewTab => unreachable!(),
         };
@@ -491,7 +492,12 @@ fn first_wasm_cli_arg() -> Option<String> {
             }
             continue;
         }
-        if arg.ends_with(".wasm") || arg.starts_with("file://") || arg.starts_with("blake3:") {
+        if arg.ends_with(".wasm")
+            || arg.starts_with("file://")
+            || arg.starts_with("https://")
+            || arg.starts_with("http://")
+            || arg.starts_with("blake3:")
+        {
             return Some(arg);
         }
     }

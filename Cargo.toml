@@ -17,5 +17,6 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 blake3 = "1.8"
 thiserror = "2.0"
+ureq = { version = "3.0", default-features = false, features = ["rustls"] }
 wasmtime = { version = "29.0", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "64a54b1b8f2ef698296dcdd94b6be5ff99d5a2a9" }

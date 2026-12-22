@@ -190,7 +190,7 @@ fn nav_bar(s: &BrowserState) -> El {
         .key("url-input")
         .label("Wasm path or URL")
         .placeholder(
-            "Local .wasm path, file:///..., or blake3:<hash>",
+            "https://..., ballpoint.osbyrne.workers.dev/examples/paintpad.wasm, local path, or blake3:<hash>",
             text_dim(),
         )
         .align_y(Align::Center)
@@ -377,12 +377,12 @@ fn new_tab_view(s: &BrowserState) -> El {
         .fill(bg_chrome())
         .border(1.0, border_subtle())
         .child(
-            text("Load any local .wasm binary")
+            text("Load any remote or local .wasm binary")
                 .font(type_::LABEL)
                 .color(text_primary()),
         )
         .child(
-            text("Paste a local path (/path/to/app.wasm), a file:// URL, or a cached blake3:<hash> into the URL bar above, click Open..., or drag a .wasm file onto this window.")
+            text("Paste a URL (ballpoint.osbyrne.workers.dev/examples/paintpad.wasm), a local path (/path/to/app.wasm), or a cached blake3:<hash> into the URL bar above, click Open..., or drag a .wasm file onto this window.")
                 .font(CAPTION)
                 .color(text_muted())
                 .wrap(),

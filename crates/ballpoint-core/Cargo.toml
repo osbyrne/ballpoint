@@ -7,4 +7,5 @@ license.workspace = true
 [dependencies]
 blake3.workspace = true
 thiserror.workspace = true
+ureq.workspace = true
 wasmtime.workspace = true

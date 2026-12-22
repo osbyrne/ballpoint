@@ -2,7 +2,10 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use thiserror::Error;
+
+const MAX_REMOTE_WASM_BYTES: u64 = 16 * 1024 * 1024;
 
 /// A Wasm module fetched from disk or cache and indexed by its BLAKE3 hash.
 #[derive(Debug, Clone)]
@@ -33,6 +36,8 @@ pub enum StoreError {
     CacheMiss(String),
     #[error("cached artifact `{0}` failed BLAKE3 integrity verification")]
     IntegrityMismatch(String),
+    #[error("failed to fetch `{url}`: {detail}")]
+    Http { url: String, detail: String },
 }
 
 /// Content-addressed local cache (`<root>/objects/<blake3>.wasm` and `<root>/aot/<blake3>.cwasm`).
@@ -79,6 +84,32 @@ impl ContentStore {
             path: path.display().to_string(),
             source,
         })?;
+        self.store_bytes(bytes, path.display().to_string())
+    }
+
+    /// Fetch a remote `.wasm` binary over HTTP/HTTPS, hash with BLAKE3, and cache locally.
+    pub fn load_remote_url(&self, url: &str) -> Result<LoadedArtifact, StoreError> {
+        let config = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(15)))
+            .build();
+        let agent = ureq::Agent::new_with_config(config);
+        let mut response = agent.get(url).call().map_err(|err| StoreError::Http {
+            url: url.to_string(),
+            detail: err.to_string(),
+        })?;
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(MAX_REMOTE_WASM_BYTES)
+            .read_to_vec()
+            .map_err(|err| StoreError::Http {
+                url: url.to_string(),
+                detail: err.to_string(),
+            })?;
+        self.store_bytes(bytes, url.to_string())
+    }
+
+    fn store_bytes(&self, bytes: Vec<u8>, source_label: String) -> Result<LoadedArtifact, StoreError> {
         let hash = blake3::hash(&bytes).to_hex().to_string();
         let object_path = self.object_path(&hash);
         let cache_hit = object_path.exists();
@@ -97,7 +128,7 @@ impl ContentStore {
             hash,
             bytes,
             cache_hit,
-            source_label: path.display().to_string(),
+            source_label,
         })
     }
 

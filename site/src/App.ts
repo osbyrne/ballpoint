@@ -9,7 +9,15 @@ type TabId = typeof TabId.Type;
 const LayerId = Schema.Literals(["apps", "modules", "host", "os"]);
 type LayerId = typeof LayerId.Type;
 
+const PageId = Schema.Literals(["home", "examples"]);
+type PageId = typeof PageId.Type;
+
+const Props = Schema.Struct({
+  initialPath: Schema.String,
+});
+
 const Model = Schema.Struct({
+  page: PageId,
   activeTab: TabId,
   inspectorOpen: Schema.Boolean,
   activeLayer: LayerId,
@@ -17,12 +25,64 @@ const Model = Schema.Struct({
 });
 
 const Message = UiSchema.TaggedEnum({
+  Navigate: { page: PageId },
   SelectTab: { tab: TabId },
   ToggleInspector: {},
   SelectLayer: { layer: LayerId },
   CopyCommand: { id: Schema.String, text: Schema.String },
   CopiedAck: { id: Schema.String },
 });
+
+const PushHistory = Command.make(
+  "PushHistory",
+  { args: { path: Schema.String } },
+  ({ path }) =>
+    Effect.sync(() => {
+      if (typeof window !== "undefined" && window.location.pathname !== path) {
+        window.history.pushState(null, "", path);
+        window.scrollTo({ top: 0 });
+      }
+    }).pipe(Effect.as(Message.Navigate({ page: path.startsWith("/examples") ? "examples" : "home" }))),
+);
+
+interface ExamplePackage {
+  readonly id: string;
+  readonly name: string;
+  readonly filename: string;
+  readonly path: string;
+  readonly displayUrl: string;
+  readonly size: string;
+  readonly summary: string;
+  readonly controls: string;
+  readonly exports: string;
+}
+
+const EXAMPLE_PACKAGES: ReadonlyArray<ExamplePackage> = [
+  {
+    id: "paintpad",
+    name: "Paint Pad",
+    filename: "paintpad.wasm",
+    path: "/examples/paintpad.wasm",
+    displayUrl: "ballpoint.osbyrne.workers.dev/examples/paintpad.wasm",
+    size: "28 kB",
+    summary:
+      "Stateful zero-authority drawing pad rendered into an opaque host pixel buffer. Uploads frames only when dirty.",
+    controls: "Click and drag to paint, click swatches or press 1-6 for color, +/- for brush size, C to clear.",
+    exports: "memory, bp_init, bp_frame, bp_pointer, bp_key",
+  },
+  {
+    id: "hellopixels",
+    name: "Hello Pixels",
+    filename: "hellopixels.wasm",
+    path: "/examples/hellopixels.wasm",
+    displayUrl: "ballpoint.osbyrne.workers.dev/examples/hellopixels.wasm",
+    size: "28 kB",
+    summary:
+      "Animated procedural wave framebuffer running in pure WebAssembly with pointer tracking and expanding click ripples.",
+    controls: "Move pointer to guide the glow, click to spawn ripples, press 1-3 or Space to cycle palettes.",
+    exports: "memory, bp_init, bp_frame, bp_pointer, bp_key",
+  },
+];
 
 const CopyToClipboard = Command.make(
   "CopyToClipboard",
@@ -169,16 +229,25 @@ const cx = (attrs: { readonly class?: string | undefined }) => attrs.class;
 
 export const App = Html.component({
   name: "BallpointLanding",
+  props: Props,
   model: Model,
   message: Message,
 }).make({
-  init: () => ({
+  init: ($) => ({
+    page: $.props.initialPath.startsWith("/examples") ? ("examples" as const) : ("home" as const),
     activeTab: "hello" as const,
     inspectorOpen: true,
     activeLayer: "host" as const,
     copiedCommand: null,
   }),
   update: {
+    Navigate: ($, { page }) => {
+      const nextPath = page === "examples" ? "/examples" : "/";
+      if ($.model.page === page) {
+        return $.model;
+      }
+      return $.evolve({ page }).run(PushHistory.make({ path: nextPath }));
+    },
     SelectTab: ($, { tab }) => $.evolve({ activeTab: tab }),
     ToggleInspector: ($) => $.evolve({ inspectorOpen: (open) => !open }),
     SelectLayer: ($, { layer }) => $.evolve({ activeLayer: layer }),
@@ -190,25 +259,98 @@ export const App = Html.component({
     const activeTab = DEMO_TABS.find((t) => t.id === model.activeTab) ?? DEMO_TABS[0]!;
     const activeLayer = ARCH_LAYERS.find((l) => l.id === model.activeLayer) ?? ARCH_LAYERS[2]!;
 
+    const examplesView = h.section.class(cx(stylex.attrs(styles.hero))).children(
+      h.div.class(cx(stylex.attrs(styles.pill))).children(
+        h.span.class(cx(stylex.attrs(styles.dotCyan))),
+        h.span("Zero-authority WebAssembly examples"),
+      ),
+      h.h1.class(cx(stylex.attrs(styles.heroTitle))).children(
+        "Example Wasm packages",
+      ),
+      h.p.class(cx(stylex.attrs(styles.heroSub))).children(
+        "Paste any URL below directly into Ballpoint's address bar to fetch, hash with Blake3, cache locally, and run inside a zero-authority framebuffer sandbox.",
+      ),
+      h.div.class(cx(stylex.attrs(styles.grid2))).children(
+        ...EXAMPLE_PACKAGES.map((pkg) =>
+          h.article.key(pkg.id).class(cx(stylex.attrs(styles.card))).children(
+            h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+              h.div.class(cx(stylex.attrs(styles.brand))).children(
+                h.span.class(cx(stylex.attrs(styles.dotEmerald))),
+                h.h2.class(cx(stylex.attrs(styles.cardTitle))).children(pkg.name),
+              ),
+              h.span.class(cx(stylex.attrs(styles.pill))).children(pkg.size),
+            ),
+            h.p.class(cx(stylex.attrs(styles.cardText))).children(pkg.summary),
+            h.div.class(cx(stylex.attrs(styles.codeBlock))).children(
+              h.code(pkg.displayUrl),
+            ),
+            h.p.class(cx(stylex.attrs(styles.cardText))).children(pkg.controls),
+            h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+              h.span.class(cx(stylex.attrs(styles.dim))).children(`Exports: ${pkg.exports}`),
+            ),
+            h.div.class(cx(stylex.attrs(styles.ctaRow))).children(
+              h.button
+                .attr("type", "button")
+                .class(cx(stylex.attrs(styles.primaryBtn)))
+                .on("click", Message.CopyCommand({ id: pkg.id, text: pkg.displayUrl }))
+                .children(
+                  model.copiedCommand === pkg.id ? "Copied URL" : "Copy Ballpoint URL",
+                ),
+              h.a
+                .attr("href", pkg.path)
+                .class(cx(stylex.attrs(styles.secondaryBtn)))
+                .children(`Direct link (${pkg.filename})`),
+            ),
+          ),
+        ),
+      ),
+      h.div.class(cx(stylex.attrs(styles.ctaRow))).children(
+        h.a
+          .attr("href", "/")
+          .class(cx(stylex.attrs(styles.secondaryBtn)))
+          .on("click", () => Message.Navigate({ page: "home" }), { preventDefault: true })
+          .children("Back to overview"),
+      ),
+    );
+
     return h.div.class(cx(stylex.attrs(styles.page))).children(
       // Top navigation
       h.header.class(cx(stylex.attrs(styles.nav))).children(
         h.div.class(cx(stylex.attrs(styles.container, styles.navInner))).children(
-          h.a.attr("href", "#top").class(cx(stylex.attrs(styles.brand))).children(
-            h.span.class(cx(stylex.attrs(styles.brandMark))).children("B"),
-            h.span("Ballpoint"),
-          ),
+          h.a
+            .attr("href", "/")
+            .class(cx(stylex.attrs(styles.brand)))
+            .on("click", () => Message.Navigate({ page: "home" }), { preventDefault: true })
+            .children(
+              h.span.class(cx(stylex.attrs(styles.brandMark))).children("B"),
+              h.span("Ballpoint"),
+            ),
           h.nav.class(cx(stylex.attrs(styles.navLinks))).children(
-            h.a.attr("href", "#preview").class(cx(stylex.attrs(styles.navLink))).children("Preview"),
-            h.a.attr("href", "#principles").class(cx(stylex.attrs(styles.navLink))).children("Principles"),
-            h.a.attr("href", "#architecture").class(cx(stylex.attrs(styles.navLink))).children("Architecture"),
-            h.a.attr("href", "#quickstart").class(cx(stylex.attrs(styles.navLink))).children("Quick start"),
+            h.a
+              .attr("href", "/examples")
+              .class(
+                cx(
+                  stylex.attrs(
+                    styles.navLink,
+                    model.page === "examples" && styles.navLinkActive,
+                  ),
+                ),
+              )
+              .on("click", () => Message.Navigate({ page: "examples" }), { preventDefault: true })
+              .children("Examples"),
+            h.a.attr("href", "/#preview").class(cx(stylex.attrs(styles.navLink))).children("Preview"),
+            h.a.attr("href", "/#principles").class(cx(stylex.attrs(styles.navLink))).children("Principles"),
+            h.a.attr("href", "/#architecture").class(cx(stylex.attrs(styles.navLink))).children("Architecture"),
+            h.a.attr("href", "/#quickstart").class(cx(stylex.attrs(styles.navLink))).children("Quick start"),
           ),
         ),
       ),
 
       // Main content
       h.main.attr("id", "top").class(cx(stylex.attrs(styles.container))).children(
+        ...(model.page === "examples"
+          ? [examplesView]
+          : [
         // Hero
         h.section.class(cx(stylex.attrs(styles.hero))).children(
           h.div.class(cx(stylex.attrs(styles.pill))).children(
@@ -223,9 +365,10 @@ export const App = Html.component({
           ),
           h.div.class(cx(stylex.attrs(styles.ctaRow))).children(
             h.a
-              .attr("href", "#quickstart")
+              .attr("href", "/examples")
               .class(cx(stylex.attrs(styles.primaryBtn)))
-              .children("Download for macOS (.dmg)"),
+              .on("click", () => Message.Navigate({ page: "examples" }), { preventDefault: true })
+              .children("Browse Wasm examples"),
             h.button
               .attr("type", "button")
               .class(cx(stylex.attrs(styles.secondaryBtn)))
@@ -492,6 +635,7 @@ export const App = Html.component({
               ),
           ),
         ),
+      ]),
       ),
 
       // Footer
@@ -572,6 +716,10 @@ export const styles = stylex.create({
     },
     transitionProperty: "color",
     transitionDuration: "140ms",
+  },
+  navLinkActive: {
+    color: "#38bdf8",
+    fontWeight: 600,
   },
   hero: {
     paddingTop: "80px",
@@ -871,6 +1019,12 @@ export const styles = stylex.create({
     lineHeight: 1.6,
     color: "#949eb4",
     maxWidth: "640px",
+  },
+  grid2: {
+    width: "100%",
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+    gap: "18px",
   },
   grid3: {
     display: "grid",

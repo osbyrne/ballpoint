@@ -10,6 +10,7 @@ export default Alchemy.Stack(
   },
   Effect.gen(function* () {
     const website = yield* Cloudflare.Website.EffectUI("Website", {
+      name: "ballpoint",
       memo: {
         include: [
           "src/**",

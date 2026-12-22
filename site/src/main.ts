@@ -8,4 +8,8 @@ if (!container) {
   throw new Error("Missing #app mount container");
 }
 
-Effect.runFork(Layer.launch(BrowserHost.mount(App, {}, container)));
+Effect.runFork(
+  Layer.launch(
+    BrowserHost.mount(App, { initialPath: window.location.pathname }, container),
+  ),
+);
