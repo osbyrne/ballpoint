@@ -1,0 +1,111 @@
+/// Ballpoint v0.1 minimal Exokernel ABI specification.
+///
+/// The trusted host exposes only opaque buffer handles, presentation, and raw
+/// input. Higher-level protocols (Wayland-style surfaces, 2D drawing, widgets,
+/// text engines, HTML) live above this core as content-addressed Wasm modules.
+package ballpoint:core@0.1.0;
+
+interface types {
+    type blake3-hash = list<u8>;
+
+    record rect {
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    }
+
+    variant cap-error {
+        permission-denied(string),
+        quota-exceeded(string),
+        invalid-handle,
+        out-of-bounds,
+    }
+}
+
+/// Opaque, ownership-tracked pixel buffers (CPU RGBA today, GPU-backed later).
+interface buffer {
+    use types.{cap-error, rect};
+
+    resource pixel-buffer {
+        width: func() -> u32;
+        height: func() -> u32;
+        write-region: func(area: rect, rgba: list<u8>) -> result<_, cap-error>;
+    }
+
+    create: func(width: u32, height: u32) -> result<pixel-buffer, cap-error>;
+}
+
+/// Presentation and zero-copy compositing primitive.
+interface display {
+    use types.{cap-error, rect};
+    use buffer.{pixel-buffer};
+
+    record blit-op {
+        source: borrow<pixel-buffer>,
+        dest: rect,
+    }
+
+    /// Present a single buffer as the active frame.
+    present: func(buf: borrow<pixel-buffer>) -> result<_, cap-error>;
+
+    /// Zero-copy composite of multiple buffers (used by Wasm compositor modules).
+    present-composite: func(width: u32, height: u32, ops: list<blit-op>) -> result<_, cap-error>;
+
+    /// Optional hint to update the tab or window title.
+    set-title: func(title: string);
+}
+
+/// Raw user input delivered to the active surface.
+interface input {
+    enum pointer-kind {
+        move,
+        down,
+        up,
+    }
+
+    enum key-kind {
+        down,
+        up,
+    }
+
+    record pointer-event {
+        kind: pointer-kind,
+        x: f32,
+        y: f32,
+        button: u32,
+    }
+
+    record key-event {
+        kind: key-kind,
+        code: u32,
+        codepoint: u32,
+    }
+}
+
+/// Milestone 0 world: zero-authority framebuffer app.
+world framebuffer-app {
+    import buffer;
+    import display;
+
+    use input.{pointer-event, key-event};
+
+    export init: func(width: u32, height: u32);
+    export frame: func(width: u32, height: u32, dt-ms: u32);
+    export on-pointer: func(ev: pointer-event);
+    export on-key: func(ev: key-event);
+}
+
+/// Optional Wayland-style surface protocol provided as a Wasm module.
+interface surface {
+    use buffer.{pixel-buffer};
+    use types.{cap-error, rect};
+
+    resource wl-surface {
+        attach: func(buf: borrow<pixel-buffer>) -> result<_, cap-error>;
+        damage: func(area: rect);
+        commit: func() -> result<_, cap-error>;
+    }
+
+    create-surface: func() -> result<wl-surface, cap-error>;
+}

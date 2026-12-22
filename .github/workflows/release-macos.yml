@@ -1,0 +1,90 @@
+name: Release macOS DMG
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label for manual builds (defaults to Cargo.toml version)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos-dmg:
+    name: Build macOS DMG (arm64)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: rustup show
+
+      - name: Cache Cargo and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps -> apps/target
+
+      - name: Build sample Wasm apps and run workspace tests
+        run: |
+          cargo build --manifest-path apps/Cargo.toml --target wasm32-unknown-unknown --release
+          cargo test --workspace
+
+      - name: Resolve release version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+          elif [[ -n "${{ github.event.inputs.version }}" ]]; then
+            VERSION="${{ github.event.inputs.version }}"
+            VERSION="${VERSION#v}"
+            TAG="v${VERSION}"
+          else
+            VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+            TAG="v${VERSION}"
+          fi
+          DMG_NAME="Ballpoint-${VERSION}-macos-arm64.dmg"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "dmg_name=${DMG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "dmg_path=dist/${DMG_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Package Ballpoint.app and DMG
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          INSTALL_DIR: ${{ github.workspace }}/dist
+        run: |
+          ./scripts/package-macos.sh --dmg "${{ steps.meta.outputs.dmg_path }}"
+          hdiutil verify "${{ steps.meta.outputs.dmg_path }}"
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ballpoint-${{ steps.meta.outputs.version }}-macos-arm64
+          path: |
+            ${{ steps.meta.outputs.dmg_path }}
+            ${{ steps.meta.outputs.dmg_path }}.sha256
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          DMG="${{ steps.meta.outputs.dmg_path }}"
+          SHA="${DMG}.sha256"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$DMG" "$SHA" --clobber
+          else
+            gh release create "$TAG" "$DMG" "$SHA" \
+              --title "Ballpoint ${TAG}" \
+              --generate-notes
+          fi

@@ -1,0 +1,8 @@
+/target/
+/apps/target/
+/dist/
+/site/node_modules/
+/site/dist/
+/site/.alchemy/
+*.png
+.DS_Store
