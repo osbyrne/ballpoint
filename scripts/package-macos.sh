@@ -50,78 +50,57 @@ if [[ ! -x "$BIN_PATH" ]]; then
   exit 1
 fi
 
-echo "[3/5] Generating macOS app icon (.icns)..."
+echo "[3/5] Generating macOS app icon (.icon -> Assets.car + .icns)..."
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-BASE_PNG="$WORK_DIR/icon-1024.png"
-if command -v rsvg-convert >/dev/null 2>&1; then
-  rsvg-convert -w 1024 -h 1024 "$ROOT_DIR/assets/icon.svg" -o "$BASE_PNG"
-else
-  qlmanage -t -s 1024 -o "$WORK_DIR" "$ROOT_DIR/assets/icon.svg" >/dev/null 2>&1 || true
-  if [[ -f "$WORK_DIR/icon.svg.png" ]]; then
-    mv "$WORK_DIR/icon.svg.png" "$BASE_PNG"
+ICON_BUNDLE="$ROOT_DIR/assets/Ballpoint.icon"
+ICON_PNG="$ROOT_DIR/assets/icon.png"
+COMPILED_ICON_DIR="$WORK_DIR/compiled-icon"
+ICON_PLIST_ENTRY=""
+
+# Prefer compiling the native Liquid Glass Icon Composer bundle (.icon) via actool
+# (available on Xcode 26+ / macOS 26+). Produces both Assets.car and Ballpoint.icns.
+if [[ -d "$ICON_BUNDLE" ]] && command -v xcrun >/dev/null 2>&1; then
+  mkdir -p "$COMPILED_ICON_DIR"
+  if xcrun actool "$ICON_BUNDLE" \
+    --compile "$COMPILED_ICON_DIR" \
+    --platform macosx \
+    --minimum-deployment-target 13.0 \
+    --target-device mac \
+    --app-icon Ballpoint \
+    --output-partial-info-plist "$WORK_DIR/icon-partial.plist" >/dev/null 2>&1; then
+    if [[ -f "$COMPILED_ICON_DIR/Assets.car" ]]; then
+      cp "$COMPILED_ICON_DIR/Assets.car" "$WORK_DIR/Assets.car"
+    fi
+    if [[ -f "$COMPILED_ICON_DIR/Ballpoint.icns" ]]; then
+      cp "$COMPILED_ICON_DIR/Ballpoint.icns" "$WORK_DIR/Ballpoint.icns"
+    fi
   fi
 fi
 
-# Fallback for headless macOS CI runners where QuickLook may not render SVGs.
-if [[ ! -f "$BASE_PNG" ]] && command -v swift >/dev/null 2>&1; then
-  swift - "$BASE_PNG" <<'SWIFT'
-import AppKit
-import Foundation
-
-let outPath = CommandLine.arguments[1]
-let size = NSSize(width: 1024, height: 1024)
-let rep = NSBitmapImageRep(
-    bitmapDataPlanes: nil,
-    pixelsWide: Int(size.width),
-    pixelsHigh: Int(size.height),
-    bitsPerSample: 8,
-    samplesPerPixel: 4,
-    hasAlpha: true,
-    isPlanar: false,
-    colorSpaceName: .deviceRGB,
-    bytesPerRow: 0,
-    bitsPerPixel: 0
-)!
-NSGraphicsContext.saveGraphicsState()
-NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-
-let rect = NSRect(origin: .zero, size: size)
-let path = NSBezierPath(roundedRect: rect, xRadius: 224, yRadius: 224)
-NSColor(srgbRed: 220.0 / 255.0, green: 38.0 / 255.0, blue: 38.0 / 255.0, alpha: 1.0).setFill()
-path.fill()
-
-let font = NSFont.systemFont(ofSize: 512, weight: .semibold)
-let attrs: [NSAttributedString.Key: Any] = [
-    .font: font,
-    .foregroundColor: NSColor.white,
-]
-let glyph = NSAttributedString(string: "B", attributes: attrs)
-let textSize = glyph.size()
-let textOrigin = NSPoint(
-    x: (size.width - textSize.width) / 2.0,
-    y: (size.height - textSize.height) / 2.0
-)
-glyph.draw(at: textOrigin)
-
-NSGraphicsContext.restoreGraphicsState()
-let png = rep.representation(using: .png, properties: [:])!
-try png.write(to: URL(fileURLWithPath: outPath))
-SWIFT
-fi
-
-ICON_PLIST_ENTRY=""
-if [[ -f "$BASE_PNG" ]]; then
+# Fallback (e.g. older Xcode / CI runners): build Ballpoint.icns from the rendered PNG.
+if [[ ! -f "$WORK_DIR/Ballpoint.icns" && -f "$ICON_PNG" ]]; then
   ICONSET="$WORK_DIR/Ballpoint.iconset"
   mkdir -p "$ICONSET"
   for sz in 16 32 128 256 512; do
-    sips -z "$sz" "$sz" "$BASE_PNG" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+    sips -z "$sz" "$sz" "$ICON_PNG" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
     sz2=$((sz * 2))
-    sips -z "$sz2" "$sz2" "$BASE_PNG" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+    sips -z "$sz2" "$sz2" "$ICON_PNG" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
   done
   iconutil -c icns "$ICONSET" -o "$WORK_DIR/Ballpoint.icns"
+fi
+
+if [[ -f "$WORK_DIR/Ballpoint.icns" ]]; then
   ICON_PLIST_ENTRY="  <key>CFBundleIconFile</key>
+  <string>Ballpoint</string>"
+fi
+if [[ -f "$WORK_DIR/Assets.car" ]]; then
+  if [[ -n "$ICON_PLIST_ENTRY" ]]; then
+    ICON_PLIST_ENTRY="${ICON_PLIST_ENTRY}
+"
+  fi
+  ICON_PLIST_ENTRY="${ICON_PLIST_ENTRY}  <key>CFBundleIconName</key>
   <string>Ballpoint</string>"
 fi
 
@@ -133,6 +112,9 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources/demos"
 cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/ballpoint"
 chmod +x "$APP_DIR/Contents/MacOS/ballpoint"
 
+if [[ -f "$WORK_DIR/Assets.car" ]]; then
+  cp "$WORK_DIR/Assets.car" "$APP_DIR/Contents/Resources/Assets.car"
+fi
 if [[ -f "$WORK_DIR/Ballpoint.icns" ]]; then
   cp "$WORK_DIR/Ballpoint.icns" "$APP_DIR/Contents/Resources/Ballpoint.icns"
 fi

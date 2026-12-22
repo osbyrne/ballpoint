@@ -507,6 +507,11 @@ fn first_wasm_cli_arg() -> Option<String> {
 pub fn discover_local_demos() -> Vec<DemoEntry> {
     let candidates = [
         (
+            "Ballpoint (recursive)",
+            "Ballpoint browser compiled to Wasm; nest containers inside containers up to depth 8",
+            "ballpoint_shell.wasm",
+        ),
+        (
             "Hello Pixels",
             "Animated wave canvas with cursor glow, click ripples, and palettes (1-3 / Space)",
             "hello_pixels.wasm",

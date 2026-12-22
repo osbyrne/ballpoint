@@ -35,6 +35,45 @@ fn scene_paint(s: &mut BrowserState) {
     }
 }
 
+fn scene_recursive(s: &mut BrowserState) {
+    if let Some(demo) = s
+        .demos
+        .iter()
+        .find(|d| d.name == "Ballpoint (recursive)")
+        .cloned()
+    {
+        s.open_local_path(&demo.path);
+        s.tick_active(1.0 / 60.0);
+        // Click "Nest Ballpoint" toolbar button at depth 0 -> spawns depth 1
+        let (vw, vh) = s.viewport_size;
+        s.send_pointer_to_active(
+            ballpoint_core::PointerEventKind::Down,
+            (vw as f32) * 0.08,
+            (vh as f32) * 0.095,
+            vw as f32,
+            vh as f32,
+        );
+        s.tick_active(1.0 / 60.0);
+        // Press '1' forwarded into depth 1 -> spawns depth 2
+        let key_1 = rune::KeyEvent {
+            key: rune::Key::Text("1".into()),
+            mods: Default::default(),
+        };
+        s.send_key_to_active(&key_1);
+        s.tick_active(1.0 / 60.0);
+        // Press '2' forwarded into depth 2 -> spawns Hello Pixels inside depth 2
+        let key_2 = rune::KeyEvent {
+            key: rune::Key::Text("2".into()),
+            mods: Default::default(),
+        };
+        s.send_key_to_active(&key_2);
+        for _ in 0..8 {
+            s.tick_active(1.0 / 60.0);
+        }
+        s.inspector_open = true;
+    }
+}
+
 fn main() {
     let spec = AppSpec::<BrowserState> {
         min_size: Some((720.0, 460.0)),
@@ -45,6 +84,7 @@ fn main() {
             ("hello", scene_hello),
             ("paint", scene_paint),
             ("inspector", scene_inspector),
+            ("recursive", scene_recursive),
         ],
         ..AppSpec::new("Ballpoint", (1120.0, 720.0), BrowserState::new, view::view)
     };
@@ -84,5 +124,13 @@ mod tests {
             assert!(rt.state.active_tab().is_running());
             assert!(rt.state.active_tab().short_hash().is_some());
         }
+    }
+
+    #[test]
+    fn nests_ballpoint_recursively_and_launches_child_app() {
+        let mut state = BrowserState::new();
+        scene_recursive(&mut state);
+        assert!(state.active_tab().is_running());
+        assert_eq!(state.active_tab().title, "Ballpoint (Wasm)");
     }
 }

@@ -37,6 +37,21 @@ unsafe extern "C" {
     fn buffer_destroy(buffer_id: i32);
     fn present(buffer_id: i32) -> i32;
     fn set_title(ptr: u32, len: u32);
+    fn sandbox_depth() -> u32;
+    fn sandbox_spawn(ptr: u32, len: u32) -> i32;
+    fn sandbox_destroy(sandbox_id: i32);
+    fn sandbox_frame(sandbox_id: i32, width: u32, height: u32, dt_ms: u32) -> i32;
+    fn sandbox_pointer(sandbox_id: i32, kind: u32, x: f32, y: f32, button: u32) -> i32;
+    fn sandbox_key(sandbox_id: i32, kind: u32, code: u32, codepoint: u32) -> i32;
+    fn sandbox_blit(
+        sandbox_id: i32,
+        dst_buf_id: i32,
+        dst_x: u32,
+        dst_y: u32,
+        dst_w: u32,
+        dst_h: u32,
+    ) -> i32;
+    fn sandbox_info(sandbox_id: i32, out_ptr: u32, out_len: u32) -> i32;
 }
 
 /// An owned handle to a host-managed RGBA pixel buffer.
@@ -105,4 +120,62 @@ impl BufferHandle {
 /// Update the tab's title in the Ballpoint shell.
 pub fn set_tab_title(title: &str) {
     unsafe { set_title(title.as_ptr() as u32, title.len() as u32) };
+}
+
+/// Return this container's nesting depth (`0` = top-level tab, `1` = inside Ballpoint, etc.).
+pub fn nesting_depth() -> u32 {
+    unsafe { sandbox_depth() }
+}
+
+/// An owned handle to a nested zero-authority Wasm container managed by the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SandboxHandle {
+    id: i32,
+}
+
+impl SandboxHandle {
+    /// Spawn a child Wasm container from an alias (`"self"`, `"hellopixels"`, `"paintpad"`)
+    /// or a URL/path/`blake3:<hash>`. Returns `None` if depth limit or load fails.
+    pub fn spawn(target: &str) -> Option<Self> {
+        let id = unsafe { sandbox_spawn(target.as_ptr() as u32, target.len() as u32) };
+        if id < 0 { None } else { Some(Self { id }) }
+    }
+
+    pub const fn id(&self) -> i32 {
+        self.id
+    }
+
+    /// Tick one frame of the child container at the given viewport dimensions.
+    pub fn tick_frame(&self, width: u32, height: u32, dt_ms: u32) -> bool {
+        unsafe { sandbox_frame(self.id, width, height, dt_ms) == 0 }
+    }
+
+    /// Forward a normalized pointer event (`x`, `y` in `0.0..=1.0`) to the child container.
+    pub fn send_pointer(&self, kind: u32, x: f32, y: f32, button: u32) -> bool {
+        unsafe { sandbox_pointer(self.id, kind, x, y, button) == 0 }
+    }
+
+    /// Forward a key event to the child container.
+    pub fn send_key(&self, kind: u32, code: u32, codepoint: u32) -> bool {
+        unsafe { sandbox_key(self.id, kind, code, codepoint) == 0 }
+    }
+
+    /// Ask the host to blit and scale the child's presented framebuffer into `dst`.
+    pub fn blit_into(&self, dst: BufferHandle, x: u32, y: u32, w: u32, h: u32) -> bool {
+        unsafe { sandbox_blit(self.id, dst.id(), x, y, w, h) == 0 }
+    }
+
+    /// Read compact `title|hash|frame_us|fuel_k|mem_kb|depth` telemetry into `buf`.
+    pub fn read_info<'a>(&self, buf: &'a mut [u8]) -> Option<&'a str> {
+        let n = unsafe { sandbox_info(self.id, buf.as_mut_ptr() as u32, buf.len() as u32) };
+        if n <= 0 {
+            return None;
+        }
+        core::str::from_utf8(&buf[..(n as usize)]).ok()
+    }
+
+    /// Destroy the child container and free its host resources.
+    pub fn destroy(self) {
+        unsafe { sandbox_destroy(self.id) };
+    }
 }

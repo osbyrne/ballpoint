@@ -18,7 +18,10 @@ describe("Ballpoint landing page", () => {
     expect(html).toContain('href="https://github.com/osbyrne/ballpoint/releases/latest/download/Ballpoint-macos-arm64.dmg"');
     expect(html).toContain('href="nix-app-store://install?flake=github%3Aosbyrne%2Fballpoint&amp;name=Ballpoint"');
     expect(html).toContain("Download with Nix App Store");
+    expect(html).not.toContain("Rust + Rune + zero-authority WebAssembly");
     expect(html).toContain("/icon.png");
+    expect(html).toContain("Ballpoint (recursive)");
+    expect(html).toContain("/examples/ballpoint.wasm");
     expect(html).toContain("Hello Pixels");
     expect(html).toContain("Paint Pad");
     expect(html).toContain("Sandbox inspector");
@@ -32,6 +35,8 @@ describe("Ballpoint landing page", () => {
       HtmlServer.renderToHtml(App, { initialPath: "/examples" }),
     );
     expect(html).toContain("Example Wasm packages");
+    expect(html).toContain("/examples/ballpoint.wasm");
+    expect(html).toContain("ballpoint.osbyrne.workers.dev/examples/ballpoint.wasm");
     expect(html).toContain("/examples/paintpad.wasm");
     expect(html).toContain("ballpoint.osbyrne.workers.dev/examples/paintpad.wasm");
     expect(html).toContain("/examples/hellopixels.wasm");

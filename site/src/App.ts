@@ -3,7 +3,7 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Effect, Schema } from "effect";
 
-const TabId = Schema.Literals(["hello", "paint", "blocked"]);
+const TabId = Schema.Literals(["ballpoint", "hello", "paint", "blocked"]);
 type TabId = typeof TabId.Type;
 
 const LayerId = Schema.Literals(["apps", "modules", "host", "os"]);
@@ -59,6 +59,19 @@ interface ExamplePackage {
 
 const EXAMPLE_PACKAGES: ReadonlyArray<ExamplePackage> = [
   {
+    id: "ballpoint",
+    name: "Ballpoint (recursive)",
+    filename: "ballpoint.wasm",
+    path: "/examples/ballpoint.wasm",
+    displayUrl: "ballpoint.osbyrne.workers.dev/examples/ballpoint.wasm",
+    size: "51 kB",
+    summary:
+      "Ballpoint itself compiled to WebAssembly. Spawns isolated child Wasm containers recursively inside itself up to depth 8.",
+    controls:
+      "Click Nest Ballpoint to recurse, or launch Hello Pixels and Paint Pad inside nested tabs.",
+    exports: "memory, bp_init, bp_frame, bp_pointer, bp_key",
+  },
+  {
     id: "paintpad",
     name: "Paint Pad",
     filename: "paintpad.wasm",
@@ -100,12 +113,14 @@ interface DemoTabInfo {
   readonly id: TabId;
   readonly title: string;
   readonly url: string;
+  readonly wasmUrl: string | null;
   readonly hash: string;
   readonly cacheLabel: string;
   readonly size: string;
   readonly frameUs: string;
   readonly fuel: string;
   readonly memory: string;
+  readonly containers: string;
   readonly status: "running" | "blocked";
   readonly headline: string;
   readonly caption: string;
@@ -113,15 +128,34 @@ interface DemoTabInfo {
 
 const DEMO_TABS: ReadonlyArray<DemoTabInfo> = [
   {
+    id: "ballpoint",
+    title: "Ballpoint (recursive)",
+    url: "ballpoint.osbyrne.workers.dev/examples/ballpoint.wasm",
+    wasmUrl: "/examples/ballpoint.wasm",
+    hash: "recursive",
+    cacheLabel: "Live in Chrome Wasm + Canvas",
+    size: "51 kB",
+    frameUs: "Live",
+    fuel: "Host-metered",
+    memory: "Isolated store",
+    containers: "Allow (max depth 8)",
+    status: "running",
+    headline: "Ballpoint running inside Chrome, with recursive Wasm containers",
+    caption:
+      "Click Nest Ballpoint to spawn Ballpoint inside Ballpoint, or launch Hello Pixels and Paint Pad inside a nested container.",
+  },
+  {
     id: "hello",
     title: "Hello Pixels",
-    url: "/Users/dev/ballpoint/apps/hello_pixels.wasm",
+    url: "ballpoint.osbyrne.workers.dev/examples/hellopixels.wasm",
+    wasmUrl: "/examples/hellopixels.wasm",
     hash: "aa07134ac929",
-    cacheLabel: "Cached (deduplicated)",
+    cacheLabel: "Live in Chrome Wasm + Canvas",
     size: "28 kB",
-    frameUs: "3,925 us",
+    frameUs: "Live",
     fuel: "22.9m / 250m",
     memory: "1,408 kB / 32 MB",
+    containers: "none",
     status: "running",
     headline: "Animated wave shader rendered in zero-authority Wasm",
     caption:
@@ -130,13 +164,15 @@ const DEMO_TABS: ReadonlyArray<DemoTabInfo> = [
   {
     id: "paint",
     title: "Paint Pad",
-    url: "/Users/dev/ballpoint/apps/paint_pad.wasm",
+    url: "ballpoint.osbyrne.workers.dev/examples/paintpad.wasm",
+    wasmUrl: "/examples/paintpad.wasm",
     hash: "2aeac39e2e46",
-    cacheLabel: "Cached (deduplicated)",
+    cacheLabel: "Live in Chrome Wasm + Canvas",
     size: "28 kB",
-    frameUs: "410 us",
+    frameUs: "Live",
     fuel: "1.8m / 250m",
     memory: "1,152 kB / 32 MB",
+    containers: "none",
     status: "running",
     headline: "Stateful drawing canvas with opaque buffer handles",
     caption:
@@ -146,12 +182,14 @@ const DEMO_TABS: ReadonlyArray<DemoTabInfo> = [
     id: "blocked",
     title: "untrusted_cli.wasm",
     url: "/Users/dev/downloads/untrusted_cli.wasm",
+    wasmUrl: null,
     hash: "blocked",
     cacheLabel: "Rejected before start",
     size: "144 kB",
     frameUs: "0 us",
     fuel: "0 / 250m",
     memory: "0 kB / 32 MB",
+    containers: "none",
     status: "blocked",
     headline: "Blocked by zero-authority sandbox",
     caption:
@@ -235,7 +273,7 @@ export const App = Html.component({
 }).make({
   init: ($) => ({
     page: $.props.initialPath.startsWith("/examples") ? ("examples" as const) : ("home" as const),
-    activeTab: "hello" as const,
+    activeTab: "ballpoint" as const,
     inspectorOpen: true,
     activeLayer: "host" as const,
     copiedCommand: null,
@@ -358,10 +396,6 @@ export const App = Html.component({
           : [
         // Hero
         h.section.class(cx(stylex.attrs(styles.hero))).children(
-          h.div.class(cx(stylex.attrs(styles.pill))).children(
-            h.span.class(cx(stylex.attrs(styles.dotEmerald))),
-            h.span("Rust + Rune + zero-authority WebAssembly"),
-          ),
           h.h1.class(cx(stylex.attrs(styles.heroTitle))).children(
             "An app browser built from the framebuffer up.",
           ),
@@ -446,8 +480,7 @@ export const App = Html.component({
                   cx(
                     stylex.attrs(
                       styles.viewportStage,
-                      model.activeTab === "hello" && styles.stageHello,
-                      model.activeTab === "paint" && styles.stagePaint,
+                      model.activeTab !== "blocked" && styles.stageCanvas,
                       model.activeTab === "blocked" && styles.stageBlocked,
                     ),
                   ),
@@ -461,19 +494,11 @@ export const App = Html.component({
                         ),
                         h.p.class(cx(stylex.attrs(styles.cardText))).children(activeTab.caption),
                       )
-                    : h.div.children(
-                        h.h2.class(cx(stylex.attrs(styles.cardTitle))).children(activeTab.headline),
-                        h.p
-                          .class(cx(stylex.attrs(styles.cardText)))
-                          .style({ marginTop: "8px", maxWidth: "460px" })
-                          .children(activeTab.caption),
-                      ),
-                  activeTab.status === "running"
-                    ? h.div.class(cx(stylex.attrs(styles.pill))).children(
-                        h.span.class(cx(stylex.attrs(styles.dotCyan))),
-                        h.span(`Framebuffer active · ${activeTab.frameUs} last frame`),
-                      )
-                    : h.span(""),
+                    : h.canvas
+                        .attr("data-ballpoint-wasm", activeTab.wasmUrl ?? "")
+                        .attr("tabindex", "0")
+                        .attr("aria-label", activeTab.headline)
+                        .class(cx(stylex.attrs(styles.liveCanvas))),
                 ),
 
               // Sandbox inspector drawer
@@ -523,6 +548,20 @@ export const App = Html.component({
                             .children(
                               activeTab.status === "blocked" ? "Denied" : "Allow (buffer handles)",
                             ),
+                        ),
+                        h.div.class(cx(stylex.attrs(styles.kvRow))).children(
+                          h.span.class(cx(stylex.attrs(styles.muted))).children("Containers"),
+                          h.span
+                            .class(
+                              cx(
+                                stylex.attrs(
+                                  model.activeTab === "ballpoint"
+                                    ? styles.cyanText
+                                    : styles.coralText,
+                                ),
+                              ),
+                            )
+                            .children(activeTab.containers),
                         ),
                         h.div.class(cx(stylex.attrs(styles.kvRow))).children(
                           h.span.class(cx(stylex.attrs(styles.muted))).children("Filesystem"),
@@ -667,20 +706,13 @@ export const styles = stylex.create({
     paddingInline: "24px",
   },
   nav: {
-    position: "sticky",
-    top: 0,
-    zIndex: 20,
-    backdropFilter: "blur(14px)",
-    backgroundColor: "rgba(13, 15, 22, 0.82)",
-    borderBottomWidth: "1px",
-    borderBottomStyle: "solid",
-    borderBottomColor: "#232838",
+    width: "100%",
   },
   navInner: {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    height: "64px",
+    paddingBlock: "24px",
     gap: "16px",
   },
   brand: {
@@ -926,7 +958,7 @@ export const styles = stylex.create({
   windowBody: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
-    minHeight: "310px",
+    minHeight: "420px",
   },
   windowBodySplit: {
     gridTemplateColumns: "minmax(0, 1fr) 290px",
@@ -939,6 +971,18 @@ export const styles = stylex.create({
     gap: "20px",
     position: "relative",
     overflow: "hidden",
+  },
+  stageCanvas: {
+    padding: 0,
+    backgroundColor: "#0b0d14",
+  },
+  liveCanvas: {
+    width: "100%",
+    height: "100%",
+    minHeight: "420px",
+    display: "block",
+    cursor: "default",
+    outline: "none",
   },
   stageHello: {
     backgroundImage:

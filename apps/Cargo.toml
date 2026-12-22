@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "hello-pixels",
     "paint-pad",
+    "ballpoint-shell",
 ]
 
 [profile.release]

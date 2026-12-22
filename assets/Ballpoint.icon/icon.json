@@ -1,0 +1,52 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.24000,0.29500,0.38500,1.00000",
+      "srgb:0.07500,0.09500,0.14000,1.00000"
+    ]
+  },
+  "fill-specializations": [
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.09000,0.11000,0.15500,1.00000",
+          "srgb:0.02500,0.03200,0.05000,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "ball.png",
+          "name": "ball"
+        },
+        {
+          "glass": false,
+          "image-name": "shadow.png",
+          "name": "ball-shadow"
+        }
+      ]
+    },
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "glass-squircle.svg",
+          "name": "glass-squircle"
+        }
+      ],
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.52
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

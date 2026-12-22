@@ -658,6 +658,15 @@ fn inspector_drawer(s: &BrowserState) -> El {
                             "Allow (pointer, key)".to_string(),
                             accent_emerald(),
                         ),
+                        (
+                            "Containers",
+                            caps.containers.to_string(),
+                            if caps.containers == "none" {
+                                accent_coral()
+                            } else {
+                                accent_cyan()
+                            },
+                        ),
                         ("Filesystem", caps.filesystem.to_string(), accent_coral()),
                         ("Network", caps.network.to_string(), accent_coral()),
                     ],

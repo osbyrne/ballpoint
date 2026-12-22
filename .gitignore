@@ -5,4 +5,7 @@
 /site/dist/
 /site/.alchemy/
 *.png
+!assets/*.png
+!assets/**/*.png
+!site/public/*.png
 .DS_Store

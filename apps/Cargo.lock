@@ -7,6 +7,13 @@ name = "ballpoint-sdk"
 version = "0.1.0"
 
 [[package]]
+name = "ballpoint-shell"
+version = "0.1.0"
+dependencies = [
+ "ballpoint-sdk",
+]
+
+[[package]]
 name = "hello-pixels"
 version = "0.1.0"
 dependencies = [
