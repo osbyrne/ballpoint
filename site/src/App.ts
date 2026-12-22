@@ -322,7 +322,12 @@ export const App = Html.component({
             .class(cx(stylex.attrs(styles.brand)))
             .on("click", () => Message.Navigate({ page: "home" }), { preventDefault: true })
             .children(
-              h.span.class(cx(stylex.attrs(styles.brandMark))).children("B"),
+              h.img
+                .attr("src", "/icon.png")
+                .attr("alt", "")
+                .attr("width", "30")
+                .attr("height", "30")
+                .class(cx(stylex.attrs(styles.brandMark))),
               h.span("Ballpoint"),
             ),
           h.nav.class(cx(stylex.attrs(styles.navLinks))).children(
@@ -691,16 +696,10 @@ export const styles = stylex.create({
     letterSpacing: "-0.01em",
   },
   brandMark: {
-    width: "28px",
-    height: "28px",
-    borderRadius: "7px",
-    backgroundColor: "#dc2626",
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    fontSize: "15px",
-    fontWeight: 700,
-    color: "#ffffff",
+    width: "30px",
+    height: "30px",
+    display: "block",
+    flexShrink: 0,
   },
   navLinks: {
     display: "flex",

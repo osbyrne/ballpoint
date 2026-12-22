@@ -15,6 +15,7 @@ describe("Ballpoint landing page", () => {
       HtmlServer.renderToHtml(App, { initialPath: "/" }),
     );
     expect(html).toContain("An app browser built from the framebuffer up.");
+    expect(html).toContain("/icon.png");
     expect(html).toContain("Hello Pixels");
     expect(html).toContain("Paint Pad");
     expect(html).toContain("Sandbox inspector");
