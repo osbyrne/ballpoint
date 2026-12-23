@@ -4,6 +4,8 @@
 /site/node_modules/
 /site/dist/
 /site/.alchemy/
+/.direnv/
+/.pre-commit-config.yaml
 *.png
 !assets/*.png
 !assets/**/*.png
