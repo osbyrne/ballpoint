@@ -28,6 +28,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "app-updater"
+version = "0.1.0"
+source = "git+https://github.com/osbyrne/mac-app-updater?rev=5fa5fd76d14abc494c842c668937f84d58614c05#5fa5fd76d14abc494c842c668937f84d58614c05"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "ar_archive_writer"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -74,6 +82,7 @@ dependencies = [
 name = "ballpoint-browser"
 version = "0.1.0"
 dependencies = [
+ "app-updater",
  "ballpoint-core",
  "rune",
 ]

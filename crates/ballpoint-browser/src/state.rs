@@ -83,6 +83,8 @@ pub struct BrowserState {
     pub inspector_open: bool,
     pub viewport_size: (u32, u32),
     pub demos: Vec<DemoEntry>,
+    #[cfg(target_os = "macos")]
+    pub updates: crate::updates::Updates,
     pub status_notice: Option<String>,
 }
 
@@ -106,6 +108,8 @@ impl BrowserState {
             inspector_open: false,
             viewport_size: (960, 560),
             demos,
+            #[cfg(target_os = "macos")]
+            updates: Default::default(),
             status_notice: None,
         };
 

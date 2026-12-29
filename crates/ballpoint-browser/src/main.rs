@@ -1,13 +1,20 @@
 //! Ballpoint: minimal Rust + Rune browser for zero-authority WebAssembly apps.
 
 mod state;
+#[cfg(target_os = "macos")]
+mod updates;
 mod view;
 
 use rune::{App, AppSpec, Tx};
 use state::BrowserState;
 
 fn poll(s: &mut BrowserState, dt: f64, _tx: &mut Tx) -> bool {
-    s.tick_active(dt)
+    let changed = s.tick_active(dt);
+    #[cfg(target_os = "macos")]
+    if s.updates.poll(&mut s.status_notice, _tx) {
+        return true;
+    }
+    changed
 }
 
 fn scene_hello(s: &mut BrowserState) {

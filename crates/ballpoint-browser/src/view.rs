@@ -463,6 +463,26 @@ fn new_tab_view(s: &BrowserState) -> El {
         .child(demo_section)
         .child(shortcuts);
 
+    #[cfg(target_os = "macos")]
+    if std::env::current_exe().is_ok_and(|exe| exe.with_file_name("mac-app-updater").is_file()) {
+        let label = s.updates.label();
+        content = content.child(
+            el().key("app-updates")
+                .role("button")
+                .label(label.clone())
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .h(30.0)
+                .px(10.0)
+                .center()
+                .radius(radius::SM)
+                .fill(bg_card())
+                .hover(bg_card_hover())
+                .on_press(|s: &mut BrowserState, _: &mut Tx| s.updates.start())
+                .child(text(label).font(CAPTION).color(text_primary())),
+        );
+    }
+
     if let Some(notice) = &s.status_notice {
         content = content.child(text(notice.as_str()).font(CAPTION).color(accent_amber()));
     }
