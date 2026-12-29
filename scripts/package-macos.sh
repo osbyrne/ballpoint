@@ -111,6 +111,20 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources/demos"
 
 cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/ballpoint"
 chmod +x "$APP_DIR/Contents/MacOS/ballpoint"
+cp "$ROOT_DIR/update-ed25519.pub" "$APP_DIR/Contents/Resources/"
+helper="$APP_DIR/Contents/MacOS/mac-app-updater"
+rev=$(sed -n 's|^source = "git+https://github.com/osbyrne/mac-app-updater.*#\([a-f0-9]*\)"$|\1|p' "$ROOT_DIR/Cargo.lock")
+[[ "$rev" =~ ^[a-f0-9]{40}$ ]] || { echo "Missing updater revision" >&2; exit 1; }
+if command -v blood >/dev/null; then
+  src=$(cargo metadata --locked --format-version 1 --manifest-path "$ROOT_DIR/Cargo.toml" --filter-platform aarch64-apple-darwin |
+    python3 -c 'import json,sys,pathlib; print(next(pathlib.Path(p["manifest_path"]).parents[2] for p in json.load(sys.stdin)["packages"] if p["name"]=="app-updater"))')
+  (cd "$src" && blood build mac_app_updater.main --release --emit exe -o "$WORK_DIR/mac-app-updater")
+  install -m755 "$WORK_DIR/mac-app-updater" "$helper"
+else
+  pkg=$(nix build --no-link --print-out-paths "github:osbyrne/mac-app-updater/$rev")
+  install -m755 "$pkg/bin/mac-app-updater" "$helper"
+fi
+codesign --force --sign "$CODESIGN_IDENTITY" "$helper"
 
 if [[ -f "$WORK_DIR/Assets.car" ]]; then
   cp "$WORK_DIR/Assets.car" "$APP_DIR/Contents/Resources/Assets.car"

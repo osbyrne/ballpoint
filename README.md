@@ -39,7 +39,7 @@ cargo run -p ballpoint-browser -- apps/target/wasm32-unknown-unknown/release/hel
 cargo test --workspace
 ```
 
-4. Package as a macOS app (`~/Applications/Ballpoint.app`) or `.dmg`:
+4. With Blood 0.0.22 or Nix installed, package as a macOS app (`~/Applications/Ballpoint.app`) or `.dmg`:
 
 ```sh
 ./scripts/package-macos.sh
@@ -49,7 +49,9 @@ open ~/Applications/Ballpoint.app
 ./scripts/package-macos.sh --dmg dist/Ballpoint-0.1.0-macos-arm64.dmg
 ```
 
-Pushing a version tag (for example `v0.1.0`) triggers [release-macos.yml](.github/workflows/release-macos.yml) on GitHub Actions to build, verify, and attach `Ballpoint-<version>-macos-arm64.dmg` (plus `.sha256`) to the GitHub Release.
+Pushing a version tag (for example `v0.1.0`) triggers [release-macos.yml](.github/workflows/release-macos.yml) on GitHub Actions to build, verify, and attach `Ballpoint-<version>-macos-arm64.dmg` (plus `.sha256` and `.sig`) to the GitHub Release. The signing action checks the repository secret `MAC_APP_UPDATE_KEY` against `update-ed25519.pub`. Keep the signing action and the Rust updater dependency pinned together.
+
+In packaged builds, choose **Check for updates** on a new tab. Save your work before confirming **Install and restart**. The helper verifies the approved image and waits for Ballpoint to quit. Managed installations route to Nix App Store or show profile instructions. Older builds need one manual upgrade to obtain the helper and trusted public key.
 
 5. Headless snapshot verification (powered by Rune):
 

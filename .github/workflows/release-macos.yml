@@ -57,6 +57,14 @@ jobs:
           echo "dmg_name=${DMG_NAME}" >> "$GITHUB_OUTPUT"
           echo "dmg_path=dist/${DMG_NAME}" >> "$GITHUB_OUTPUT"
 
+      - name: Install pinned Blood compiler for the updater
+        run: |
+          curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-macos-arm64.tar.gz -o "$RUNNER_TEMP/blood.tar.gz"
+          echo "c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/compiler"
+          tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/compiler"
+          echo "$RUNNER_TEMP/compiler" >> "$GITHUB_PATH"
+
       - name: Package Ballpoint.app and DMG
         env:
           VERSION: ${{ steps.meta.outputs.version }}
@@ -65,6 +73,13 @@ jobs:
           ./scripts/package-macos.sh --dmg "${{ steps.meta.outputs.dmg_path }}"
           hdiutil verify "${{ steps.meta.outputs.dmg_path }}"
 
+      - name: Sign the final disk image
+        uses: osbyrne/mac-app-updater@5fa5fd76d14abc494c842c668937f84d58614c05
+        with:
+          directory: dist
+        env:
+          MAC_APP_UPDATE_KEY: ${{ secrets.MAC_APP_UPDATE_KEY }}
+
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
@@ -72,6 +87,7 @@ jobs:
           path: |
             ${{ steps.meta.outputs.dmg_path }}
             ${{ steps.meta.outputs.dmg_path }}.sha256
+            ${{ steps.meta.outputs.dmg_path }}.sig
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -84,9 +100,9 @@ jobs:
           LATEST="dist/Ballpoint-macos-arm64.dmg"
           cp "$DMG" "$LATEST"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$DMG" "$SHA" "$LATEST" --clobber
+            gh release upload "$TAG" "$DMG" "$DMG.sig" "$SHA" "$LATEST" --clobber
           else
-            gh release create "$TAG" "$DMG" "$SHA" "$LATEST" \
+            gh release create "$TAG" "$DMG" "$DMG.sig" "$SHA" "$LATEST" \
               --title "Ballpoint ${TAG}" \
               --generate-notes
           fi
