@@ -464,7 +464,7 @@ fn new_tab_view(s: &BrowserState) -> El {
         .child(shortcuts);
 
     #[cfg(target_os = "macos")]
-    if std::env::current_exe().is_ok_and(|exe| exe.with_file_name("mac-app-updater").is_file()) {
+    if std::env::current_exe().is_ok_and(|exe| exe.with_file_name("app-updater").is_file()) {
         let label = s.updates.label();
         content = content.child(
             el().key("app-updates")

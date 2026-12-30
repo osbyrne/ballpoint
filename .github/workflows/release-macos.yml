@@ -74,7 +74,7 @@ jobs:
           hdiutil verify "${{ steps.meta.outputs.dmg_path }}"
 
       - name: Sign the final disk image
-        uses: osbyrne/app-updater@bb350b088947a13c4bdb0439d22f3ca5a969d83e
+        uses: osbyrne/app-updater@15d3100f646260cf3dc127762d9de5db10b881e8
         with:
           directory: dist
         env:
