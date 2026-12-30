@@ -20,7 +20,7 @@ jobs:
     runs-on: macos-15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain from rust-toolchain.toml
         run: rustup show
@@ -81,7 +81,7 @@ jobs:
           MAC_APP_UPDATE_KEY: ${{ secrets.MAC_APP_UPDATE_KEY }}
 
       - name: Upload DMG artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Ballpoint-${{ steps.meta.outputs.version }}-macos-arm64
           path: |
