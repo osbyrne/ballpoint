@@ -4,6 +4,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 3
+      exclude:
+        - "osbyrne/app-updater"
     groups:
       actions:
         patterns:
@@ -13,6 +17,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 3
+      exclude:
+        - "app-updater"
     groups:
       app-updater:
         patterns:
