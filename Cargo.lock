@@ -29,8 +29,8 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app-updater"
-version = "0.1.0"
-source = "git+https://github.com/osbyrne/app-updater?rev=15d3100f646260cf3dc127762d9de5db10b881e8#15d3100f646260cf3dc127762d9de5db10b881e8"
+version = "1.0.0"
+source = "git+https://github.com/osbyrne/app-updater?tag=v1.0.0#c0c19e9453799e0201823977aef87b68996c76a0"
 dependencies = [
  "serde_json",
 ]
