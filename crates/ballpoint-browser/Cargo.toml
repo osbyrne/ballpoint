@@ -13,4 +13,4 @@ ballpoint-core = { path = "../ballpoint-core" }
 rune.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-app-updater = { git = "https://github.com/osbyrne/app-updater", tag = "v1.0.0" }
+app-updater = { git = "https://github.com/osbyrne/app-updater", tag = "v1.1.0" }
