@@ -104,7 +104,7 @@ impl BallpointUrl {
     }
 }
 
-/// Detect schemeless host/path URLs like `ballpoint.osbyrne.workers.dev/examples/paintpad.wasm`.
+/// Detect schemeless host/path URLs like `osbyrne.me/ballpoint/examples/paintpad.wasm`.
 fn looks_like_schemeless_url(s: &str) -> bool {
     if s.starts_with('/') || s.starts_with("./") || s.starts_with("../") || s.starts_with("~/") {
         return false;
@@ -201,16 +201,16 @@ mod tests {
     #[test]
     fn parses_https_schemeless_urls_and_blake3() {
         assert_eq!(
-            BallpointUrl::parse("https://ballpoint.osbyrne.workers.dev/examples/paintpad.wasm")
+            BallpointUrl::parse("https://osbyrne.me/ballpoint/examples/paintpad.wasm")
                 .unwrap(),
             BallpointUrl::RemoteUrl(
-                "https://ballpoint.osbyrne.workers.dev/examples/paintpad.wasm".to_string()
+                "https://osbyrne.me/ballpoint/examples/paintpad.wasm".to_string()
             )
         );
         assert_eq!(
-            BallpointUrl::parse("ballpoint.osbyrne.workers.dev/examples/paintpad.wasm").unwrap(),
+            BallpointUrl::parse("osbyrne.me/ballpoint/examples/paintpad.wasm").unwrap(),
             BallpointUrl::RemoteUrl(
-                "https://ballpoint.osbyrne.workers.dev/examples/paintpad.wasm".to_string()
+                "https://osbyrne.me/ballpoint/examples/paintpad.wasm".to_string()
             )
         );
 

@@ -48,7 +48,7 @@ const PushHistory = Command.make(
         window.history.pushState(null, "", path);
         window.scrollTo({ top: 0 });
       }
-    }).pipe(Effect.as(Message.Navigate({ page: path.startsWith("/examples") ? "examples" : "home" }))),
+    }).pipe(Effect.as(Message.Navigate({ page: path.startsWith("/ballpoint/examples") ? "examples" : "home" }))),
 );
 
 interface ExamplePackage {
@@ -68,8 +68,8 @@ const EXAMPLE_PACKAGES: ReadonlyArray<ExamplePackage> = [
     id: "ballpoint",
     name: "Ballpoint (recursive)",
     filename: "ballpoint.wasm",
-    path: "/examples/ballpoint.wasm",
-    displayUrl: "ballpoint.osbyrne.workers.dev/examples/ballpoint.wasm",
+    path: "/ballpoint/examples/ballpoint.wasm",
+    displayUrl: "osbyrne.me/ballpoint/examples/ballpoint.wasm",
     size: "51 kB",
     summary:
       "Ballpoint itself compiled to WebAssembly. Spawns isolated child Wasm containers recursively inside itself up to depth 8.",
@@ -81,8 +81,8 @@ const EXAMPLE_PACKAGES: ReadonlyArray<ExamplePackage> = [
     id: "paintpad",
     name: "Paint Pad",
     filename: "paintpad.wasm",
-    path: "/examples/paintpad.wasm",
-    displayUrl: "ballpoint.osbyrne.workers.dev/examples/paintpad.wasm",
+    path: "/ballpoint/examples/paintpad.wasm",
+    displayUrl: "osbyrne.me/ballpoint/examples/paintpad.wasm",
     size: "28 kB",
     summary:
       "Stateful zero-authority drawing pad rendered into an opaque host pixel buffer. Uploads frames only when dirty.",
@@ -93,8 +93,8 @@ const EXAMPLE_PACKAGES: ReadonlyArray<ExamplePackage> = [
     id: "hellopixels",
     name: "Hello Pixels",
     filename: "hellopixels.wasm",
-    path: "/examples/hellopixels.wasm",
-    displayUrl: "ballpoint.osbyrne.workers.dev/examples/hellopixels.wasm",
+    path: "/ballpoint/examples/hellopixels.wasm",
+    displayUrl: "osbyrne.me/ballpoint/examples/hellopixels.wasm",
     size: "28 kB",
     summary:
       "Animated procedural wave framebuffer running in pure WebAssembly with pointer tracking and expanding click ripples.",
@@ -167,8 +167,8 @@ const DEMO_TABS: ReadonlyArray<DemoTabInfo> = [
   {
     id: "ballpoint",
     title: "Ballpoint (recursive)",
-    url: "ballpoint.osbyrne.workers.dev/examples/ballpoint.wasm",
-    wasmUrl: "/examples/ballpoint.wasm",
+    url: "osbyrne.me/ballpoint/examples/ballpoint.wasm",
+    wasmUrl: "/ballpoint/examples/ballpoint.wasm",
     hash: "recursive",
     cacheLabel: "Live in Chrome Wasm + Canvas",
     size: "51 kB",
@@ -191,8 +191,8 @@ const DEMO_TABS: ReadonlyArray<DemoTabInfo> = [
   {
     id: "hello",
     title: "Hello Pixels",
-    url: "ballpoint.osbyrne.workers.dev/examples/hellopixels.wasm",
-    wasmUrl: "/examples/hellopixels.wasm",
+    url: "osbyrne.me/ballpoint/examples/hellopixels.wasm",
+    wasmUrl: "/ballpoint/examples/hellopixels.wasm",
     hash: "aa07134ac929",
     cacheLabel: "Live in Chrome Wasm + Canvas",
     size: "28 kB",
@@ -210,8 +210,8 @@ const DEMO_TABS: ReadonlyArray<DemoTabInfo> = [
   {
     id: "paint",
     title: "Paint Pad",
-    url: "ballpoint.osbyrne.workers.dev/examples/paintpad.wasm",
-    wasmUrl: "/examples/paintpad.wasm",
+    url: "osbyrne.me/ballpoint/examples/paintpad.wasm",
+    wasmUrl: "/ballpoint/examples/paintpad.wasm",
     hash: "2aeac39e2e46",
     cacheLabel: "Live in Chrome Wasm + Canvas",
     size: "28 kB",
@@ -326,7 +326,7 @@ export const App = Html.component({
   message: Message,
 }).make({
   init: ($) => ({
-    page: $.props.initialPath.startsWith("/examples") ? ("examples" as const) : ("home" as const),
+    page: $.props.initialPath.startsWith("/ballpoint/examples") ? ("examples" as const) : ("home" as const),
     activeTab: "ballpoint" as const,
     inspectorOpen: true,
     activeLayer: "host" as const,
@@ -335,7 +335,7 @@ export const App = Html.component({
   }),
   update: {
     Navigate: ($, { page }) => {
-      const nextPath = page === "examples" ? "/examples" : "/";
+      const nextPath = page === "examples" ? "/ballpoint/examples" : "/ballpoint/";
       if ($.model.page === page) {
         return $.evolve({ menuOpen: false });
       }
@@ -404,7 +404,7 @@ export const App = Html.component({
       ),
       h.div.class(cx(stylex.attrs(styles.ctaRow))).children(
         h.a
-          .attr("href", "/")
+          .attr("href", "/ballpoint/")
           .class(cx(stylex.attrs(styles.secondaryBtn)))
           .on("click", () => Message.Navigate({ page: "home" }), { preventDefault: true })
           .children("Back to overview"),
@@ -417,12 +417,12 @@ export const App = Html.component({
         h.div.class(cx(stylex.attrs(styles.container, styles.navInner))).children(
           h.div.class(cx(stylex.attrs(styles.navTopRow))).children(
             h.a
-              .attr("href", "/")
+              .attr("href", "/ballpoint/")
               .class(cx(stylex.attrs(styles.brand)))
               .on("click", () => Message.Navigate({ page: "home" }), { preventDefault: true })
               .children(
                 h.img
-                  .attr("src", "/icon.png")
+                  .attr("src", "/ballpoint/icon.png")
                   .attr("alt", "")
                   .attr("width", "30")
                   .attr("height", "30")
@@ -444,7 +444,7 @@ export const App = Html.component({
             .class(cx(stylex.attrs(styles.navLinks, model.menuOpen && styles.navLinksOpen)))
             .children(
               h.a
-                .attr("href", "/examples")
+                .attr("href", "/ballpoint/examples")
                 .class(
                   cx(
                     stylex.attrs(
@@ -456,22 +456,22 @@ export const App = Html.component({
                 .on("click", () => Message.Navigate({ page: "examples" }), { preventDefault: true })
                 .children("Examples"),
               h.a
-                .attr("href", "/#preview")
+                .attr("href", "/ballpoint/#preview")
                 .class(cx(stylex.attrs(styles.navLink)))
                 .on("click", Message.CloseMenu())
                 .children("Preview"),
               h.a
-                .attr("href", "/#principles")
+                .attr("href", "/ballpoint/#principles")
                 .class(cx(stylex.attrs(styles.navLink)))
                 .on("click", Message.CloseMenu())
                 .children("Principles"),
               h.a
-                .attr("href", "/#architecture")
+                .attr("href", "/ballpoint/#architecture")
                 .class(cx(stylex.attrs(styles.navLink)))
                 .on("click", Message.CloseMenu())
                 .children("Architecture"),
               h.a
-                .attr("href", "/#quickstart")
+                .attr("href", "/ballpoint/#quickstart")
                 .class(cx(stylex.attrs(styles.navLink)))
                 .on("click", Message.CloseMenu())
                 .children("Quick start"),

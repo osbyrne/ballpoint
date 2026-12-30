@@ -81,7 +81,7 @@ function aliasToUrl(target: string, selfUrl: string): string {
     clean === "hello_pixels.wasm" ||
     clean === "hellopixels.wasm"
   ) {
-    return "/examples/hellopixels.wasm";
+    return "/ballpoint/examples/hellopixels.wasm";
   }
   if (
     clean === "paintpad" ||
@@ -89,7 +89,7 @@ function aliasToUrl(target: string, selfUrl: string): string {
     clean === "paint_pad.wasm" ||
     clean === "paintpad.wasm"
   ) {
-    return "/examples/paintpad.wasm";
+    return "/ballpoint/examples/paintpad.wasm";
   }
   return clean;
 }
@@ -138,9 +138,9 @@ export async function preloadWasmModule(url: string): Promise<CachedModule> {
 
 export async function preloadAllExamples(): Promise<void> {
   await Promise.allSettled([
-    preloadWasmModule("/examples/ballpoint.wasm"),
-    preloadWasmModule("/examples/hellopixels.wasm"),
-    preloadWasmModule("/examples/paintpad.wasm"),
+    preloadWasmModule("/ballpoint/examples/ballpoint.wasm"),
+    preloadWasmModule("/ballpoint/examples/hellopixels.wasm"),
+    preloadWasmModule("/ballpoint/examples/paintpad.wasm"),
   ]);
 }
 

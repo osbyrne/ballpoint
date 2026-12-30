@@ -9,8 +9,19 @@ export default Alchemy.Stack(
     state: Cloudflare.state(),
   },
   Effect.gen(function* () {
-    const website = yield* Cloudflare.Website.EffectUI("Website", {
-      name: "ballpoint",
+    const stage = yield* Alchemy.Stage;
+    const website = yield* Cloudflare.Website.StaticSite("Website", {
+      name: stage === "prod" ? "ballpoint" : `ballpoint-${stage}`,
+      workersDev: stage !== "prod",
+      routes:
+        stage === "prod"
+          ? [
+              { pattern: "osbyrne.me/ballpoint", zoneId: "0cb5a43c6c2deaef9350d35778c30df4" },
+              { pattern: "osbyrne.me/ballpoint/*", zoneId: "0cb5a43c6c2deaef9350d35778c30df4" },
+            ]
+          : [],
+      command: "bun run build",
+      outdir: "dist",
       memo: {
         include: [
           "src/**",
@@ -24,7 +35,7 @@ export default Alchemy.Stack(
     });
 
     return {
-      url: website.url,
+      url: stage === "prod" ? "https://osbyrne.me/ballpoint/" : website.url,
     };
   }),
 );

@@ -5,12 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && cp dist/ballpoint/index.html dist/ballpoint/examples.html",
     "preview": "vite preview",
     "test": "bun test",
     "typecheck": "tsrs --noEmit",
     "infra:dev": "bunx alchemy dev",
-    "infra:deploy": "bunx alchemy deploy"
+    "infra:deploy": "bunx alchemy deploy --stage prod --profile osbyrne"
   },
   "dependencies": {
     "@stylexjs/stylex": "0.19.2",

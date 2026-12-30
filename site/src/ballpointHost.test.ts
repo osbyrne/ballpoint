@@ -11,13 +11,13 @@ describe("Ballpoint Chrome Wasm + Canvas host", () => {
     // Serve real built `.wasm` artifacts from site/public/examples/.
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
-      const bytes = readFileSync(join(publicDir, url));
+      const bytes = readFileSync(join(publicDir, url.slice("/ballpoint".length)));
       return new Response(bytes, { status: 200 });
     }) as typeof fetch;
 
     try {
       await preloadAllExamples();
-      const ballpointMod = await preloadWasmModule("/examples/ballpoint.wasm");
+      const ballpointMod = await preloadWasmModule("/ballpoint/examples/ballpoint.wasm");
       const session = new WebTabSession(ballpointMod, 0);
 
       // Frame 1 at depth 0 (New tab launcher)
